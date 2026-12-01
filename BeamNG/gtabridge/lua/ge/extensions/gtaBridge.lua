@@ -77,7 +77,7 @@
 --   gtaBridge.soundSession(false) -- v2.4: switch the sound "session" mode off (the GTA plugin's BeamNGSoundWake=session sets it)
 
 local M = {}
-M.version = '2.86'
+M.version = '2.86.2'
 local logTag = 'gtaBridge'
 
 -- ---------------------------------------------------------------- config
@@ -5597,7 +5597,7 @@ local function tpUpdate()
   world.tpPadTick()   -- v2.72
   if not tp then return end
   local t = now()
-  if t - tp.t0 > 10 then tpFinish(false, 'not done in 10 s (state ' .. tp.state .. ', ' .. (tp.note or '') .. ')'); return end
+  if t - tp.t0 > 14 then tpFinish(false, 'not done in 14 s (state ' .. tp.state .. ', ' .. (tp.note or '') .. ')'); return end   -- (v2.86.2: was 10 s; settling added)
   local veh = getPlayerVeh()
   if not veh then tpFinish(false, 'no player car in BeamNG'); return end
   local m = tp.m
@@ -5615,6 +5615,7 @@ local function tpUpdate()
     P[k] = Pb[k] + (tp.corr and tp.corr[k] or 0)
   end
   if tp.state == 'wait' then
+    if tp.waitT and t < tp.waitT then return end   -- v2.86.2: after a fall in 'settle': collision reloaded, a moment for it
     -- the tiles under the target first (built, collision reloaded); v2.43: a repair is where the car already is
     local under = m.repair or world.tileUnder(X[1], X[2])
     -- v2.72: still no GTA tile under the spot after 1.5 s (a hole GTA's rays couldn't fill): a 12 m pad there, so the car
@@ -5653,6 +5654,44 @@ local function tpUpdate()
     tp.tries = (tp.tries or 0) + 1
     tp.P = Pb
     tp.state = 'verify'
+    return
+  end
+  if tp.state == 'settle' then
+    -- v2.86.2: does GTA's ground under it hold? Falling (1 m under where it was put, or dropping fast): there was no collision
+    -- there yet: collision reloaded, a moment, put there again (the 3rd time on the flat pad). Still for 0.35 s: GTA is told now
+    -- (its poses start from this moment). Moving but not falling for 2 s (a slope, a roll): told too
+    local pb = v3(veh:getPosition())
+    local vel = { 0, 0, 0 }
+    pcall(function() vel = v3(veh:getVelocity()) end)
+    local drop = tp.P[3] - pb[3]
+    if drop > 1.0 or vel[3] < -4.0 then
+      tp.falls = (tp.falls or 0) + 1
+      logI(string.format('teleport (%s): the car FELL %.2f m after it was put on GTA\'s ground (%.1f m/s down): the ground under it had no collision yet; ' ..
+        'collision reloaded, putting it there again (%d)', tostring(m.why), drop, -vel[3], tp.falls))
+      if tp.falls >= 3 and not tp.pad then
+        tp.pad = world.tpPad(X, f)
+        logI('teleport: 3 falls at the same spot: a flat pad under it')
+      end
+      reloadCollisionNow()
+      tp.state, tp.waitT, tp.okMsg = 'wait', t + 0.4, nil
+      return
+    end
+    local msg = tp.okMsg
+    if math.abs(vel[3]) < 0.6 then
+      tp.restT = tp.restT or t
+      if t - tp.restT < 0.35 then return end
+    else
+      tp.restT = nil
+      if t - tp.settle0 < 2.0 then return end
+    end
+    local d = drive
+    msg.st, msg.ss = d and d.st or msg.st, d and d.ss or msg.ss   -- (GTA's poses start from now: the settled car)
+    msg.ev = pb[3] - tp.P[3]
+    msg.v = math.sqrt(dot(vel, vel))
+    msg.settle = t - tp.settle0
+    msg.falls = tp.falls or 0
+    logI(string.format('teleport (%s): the car stands on GTA\'s ground (%.2f s after it was put there, %d falls before): GTA is told', tostring(m.why), msg.settle, msg.falls))
+    tpFinish(true, msg)
     return
   end
   if tp.state == 'verify' then
@@ -5707,7 +5746,10 @@ local function tpUpdate()
                     v = math.sqrt(dot(vel, vel)), tries = tp.tries, why = m.why, keep = tp.keep and 1 or 0 }
       logI(string.format('teleport (%s): car put at %.2f %.2f %.2f facing %.2f %.2f %.2f with %s via %s in %d tries; %.0f cm off sideways, %.0f cm %s; speed after %.2f m/s',
         tostring(m.why), P[1], P[2], P[3], f[1], f[2], f[3], name, tostring(world.api), tp.tries, eh * 100, math.abs(ev) * 100, ev >= 0 and 'high' or 'low', msg.v))
-      tpFinish(true, msg)
+      -- v2.86.2: GTA hears "on GTA's ground" only once the car stands on it (your 2.86.1 test: the bike was put down before the
+      -- streamed ground under it held, and fell through). 'settle' watches it first: standing = told; falling = put back
+      if m.repair then tpFinish(true, msg); return end
+      tp.okMsg, tp.settle0, tp.restT, tp.state = msg, t, nil, 'settle'
       return
     end
     logI(string.format('teleport: %s: the car faces %.2f %.2f %.2f, up %.2f %.2f %.2f (wanted %.2f %.2f %.2f): trying the next convention',

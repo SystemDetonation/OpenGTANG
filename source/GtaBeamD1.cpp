@@ -116,7 +116,7 @@
 #include "carmodel.h"
 #include "shv.h"
 
-#define D1_VERSION "2.86.1"
+#define D1_VERSION "2.86.2"
 
 namespace
 {
@@ -202,6 +202,7 @@ namespace
 		constexpr UINT64 START_SHAPE_TEST_LOS_PROBE = 0x7EE9F5D83DD4F90E;  // asynchronous: the result comes a frame or two later
 		constexpr UINT64 SET_ENTITY_FLAG_SUPPRESS_SHADOW = 0xD05A3241B9A86F19;  // build 1180+
 		constexpr UINT64 IS_PED_IN_VEHICLE = 0xA3EE4A07279BB9DB;
+		constexpr UINT64 GET_VEHICLE_PED_IS_TRYING_TO_ENTER = 0x814FA8BE5449445D;  // v2.86.2: ped
 		constexpr UINT64 GET_SHAPE_TEST_RESULT = 0x3D87450E15D98694;
 		constexpr UINT64 GET_SAFE_ZONE_SIZE = 0xBAF107B6BB2C97F0;
 		constexpr UINT64 GET_ASPECT_RATIO = 0xF1307EF624A80D87;
@@ -2145,6 +2146,8 @@ namespace
 		bool     frozen = false;
 		bool     foot = false;  // v2.61: you got out with drive mode on: BeamNG keeps its car parked
 		bool     bike = false;  // v2.84: the GTA vehicle is a motorcycle or bicycle (class 8 / 13): see "v2.84" below
+		bool     bikeFall = false;  // v2.86.2: you came off the bike: GTA's bike takes BeamNG's fall (its rotation) until BeamNG's comes to rest
+		double   bikeFallT = 0, bikeRestT = 0;
 		// wheels for drawing (from the last interpolated pose, car space)
 		bool     wHave = false;
 		bool     wOk[kDrvWheels] = {};
@@ -2234,6 +2237,7 @@ namespace
 		uint32_t tnN2 = 0;
 		double   poseMinSt = -1e30;    // poses older than this (BeamNG time) are from before the teleport
 		bool     tpSent = false;       // state 3: the teleport request went out
+		bool     setupHold = false;    // v2.86.2: GTA's car frozen where it is while state 3 waits for BeamNG (no collision, it sank)
 		double   tpT = 0, tpFirstT = 0;
 		uint32_t tpSeen = 0;
 		const char* tpWhy = "start";
@@ -4099,6 +4103,45 @@ namespace
 		if (Rc && Uc) lean += g_cfg.bikeLeanFeedback * (want - atan2(-Rc[2], Uc[2]) / kDeg);
 		const double s = std::clamp(-lean / g_cfg.bikeLeanFullDeg, -1.0, 1.0) * g_cfg.bikeLeanSteer;  // (+ is left)
 		CallVoid(N::SET_VEHICLE_STEER_BIAS, veh, float(s));
+	}
+
+	// v2.86.2: you came off the bike: GTA's bike takes BeamNG's fall. Its rotation is BeamNG's every tick (set outright: no lag); its
+	// position follows loosely (BeamNG's level speed + a pull to where BeamNG's bike is; GTA keeps its own vertical speed: its gravity
+	// and ground). Ends (GTA's from then, lying as BeamNG's lies, so GTA lets you lift it) when BeamNG's bike has rested 0.6 s, you go
+	// to lift it or get on, after 12 s, or the two are 6 m apart. Meanwhile BeamNG gets no brake (its bike coasts / slides as its
+	// physics say); it parks (brake, parking brake) from the end on, as before
+	void BikeFallTick(const double O[3], const double R[3], const double F[3], const double U[3], const double V[3], double now)
+	{
+		DriveState& d = g_drv;
+		const int   veh = d.veh, ped = Call<int>(N::PLAYER_PED_ID);
+		auto        end = [&](const char* why) {
+            d.bikeFall = false;
+            CallVoid(N::SET_ENTITY_ANGULAR_VELOCITY, veh, 0.0f, 0.0f, 0.0f);
+            Log("drive (v2.86.2): GTA's bike is GTA's now (%s), lying as BeamNG's lies (leaned %.0f deg) after %.1f s of BeamNG's fall; BeamNG's bike parks", why,
+                acos(std::clamp(U[2], -1.0, 1.0)) / kDeg, now - d.bikeFallT);
+		};
+		if (!veh || !Call<int>(N::DOES_ENTITY_EXIST, veh)) {
+			d.bikeFall = false;
+			return;
+		}
+		if (Call<int>(N::GET_VEHICLE_PED_IS_TRYING_TO_ENTER, ped) == veh || Call<int>(N::IS_PED_IN_VEHICLE, ped, veh, 1)) return end("you went to lift it");
+		const double sp = sqrt(V[0] * V[0] + V[1] * V[1] + V[2] * V[2]);
+		if (sp < 0.4) {
+			if (d.bikeRestT <= 0) d.bikeRestT = now;
+			else if (now - d.bikeRestT > 0.6) return end("BeamNG's bike came to rest");
+		} else
+			d.bikeRestT = 0;
+		if (now - d.bikeFallT > 12.0) return end("12 s");
+		const double e[3] = { O[0] - (R[0] * d.lx + F[0] * d.ly + U[0] * d.lz), O[1] - (R[1] * d.lx + F[1] * d.ly + U[1] * d.lz),
+			                  O[2] - (R[2] * d.lx + F[2] * d.ly + U[2] * d.lz) };
+		const NVec3  ps = Call<NVec3>(N::GET_ENTITY_COORDS, veh, 0), vr = Call<NVec3>(N::GET_ENTITY_VELOCITY, veh);
+		if (hypot(e[0] - ps.x, e[1] - ps.y) > 6.0) return end("it got 6 m from BeamNG's bike");
+		DrvSetRot(veh, R, F, U);
+		CallVoid(N::SET_ENTITY_ANGULAR_VELOCITY, veh, 0.0f, 0.0f, 0.0f);
+		double cx = 2.0 * (e[0] - ps.x), cy = 2.0 * (e[1] - ps.y);
+		const double cl = hypot(cx, cy);
+		if (cl > 4.0) cx *= 4.0 / cl, cy *= 4.0 / cl;
+		CallVoid(N::SET_ENTITY_VELOCITY, veh, float(V[0] + cx), float(V[1] + cy), vr.z);
 	}
 
 	void DrvSetPuppet(const double O[3], const double R[3], const double F[3], const double U[3], const double V[3])
@@ -11808,10 +11851,11 @@ namespace
 					memcpy(L.V, d.lastV, sizeof(L.V));
 				}
 			}
-			if (d.frozen || d.foot) {
+			if (d.frozen || d.foot || d.setupHold) {  // (v2.86.2: F10 off while it waited for BeamNG)
 				CallVoid(N::FREEZE_ENTITY_POSITION, d.veh, 0);
 				d.frozen = false;
 			}
+			d.setupHold = false;
 			CallVoid(N::SET_ENTITY_VELOCITY, d.veh, 0.0f, 0.0f, 0.0f);
 			CallVoid(N::SET_ENTITY_HAS_GRAVITY, d.veh, 1);
 			CallVoid(N::SET_ENTITY_COLLISION, d.veh, 1, 1);
@@ -12622,6 +12666,13 @@ namespace
 	void DriveSetupTick(const CamSample& c, double now)
 	{
 		DriveState& d = g_drv;
+		// v2.86.2: GTA's car (collision and gravity off since F10) held where it is until BeamNG's car stands on GTA's ground: your
+		// 2.86.2 test, it sank through GTA's ground while BeamNG checked the ground under its car (that wait is 0.4-0.8 s longer now)
+		if (!d.setupHold && d.veh && Call<int>(N::DOES_ENTITY_EXIST, d.veh)) {
+			CallVoid(N::SET_ENTITY_VELOCITY, d.veh, 0.0f, 0.0f, 0.0f);
+			CallVoid(N::FREEZE_ENTITY_POSITION, d.veh, 1);
+			d.setupHold = true;
+		}
 		DrvOriginUpdate(now);
 		if (d.fixedMap && g_cfg.driveSetVelocity) CallVoid(N::SET_ENTITY_VELOCITY, d.veh, 0.0f, 0.0f, 0.0f);  // waits for BeamNG
 		std::string tp;
@@ -12656,9 +12707,14 @@ namespace
 			std::string conv, api;
 			JsonStr(tp, "conv", conv);
 			JsonStr(tp, "api", api);
-			Log("drive: BeamNG's car is on GTA's ground (%s): %.0f cm off sideways, %.0f cm %s, speed after %.2f m/s; rotation %s via %s (%s), %.0f tries; %.1f s after asking",
+			double settle = -1, falls = 0;  // v2.86.2: the BeamNG mod reports it only once the car stands (an older mod: no "settle")
+			JsonNumC(tp.c_str(), "settle", settle);
+			JsonNumC(tp.c_str(), "falls", falls);
+			Log("drive: BeamNG's car is on GTA's ground (%s): %.0f cm off sideways, %.0f cm %s, speed after %.2f m/s; rotation %s via %s (%s), %.0f tries; %.1f s after asking%s",
 				d.tpWhy, eh * 100.0, fabs(ev) * 100.0, ev >= 0 ? "high" : "low", v, conv.c_str(), api.c_str(), keep > 0 ? "damage kept" : "BeamNG's reset: repaired", tries,
-				now - d.tpFirstT);
+				now - d.tpFirstT,
+				settle >= 0 ? ("; (v2.86.2) standing " + std::to_string(int(settle * 1000)) + " ms after it was put down, " + std::to_string(int(falls)) + " falls through before").c_str()
+				            : "; (the BeamNG mod is older than 2.86.2: not checked for standing)");
 			d.fallGraceT = std::max(d.fallGraceT, now + 1.5);  // v2.7: no crash damage while it settles
 			// the fixed mapping from here on: GTA = BeamNG + origin, WorldZLift lower (no rotation)
 			d.fixedMap = true;
@@ -12683,6 +12739,10 @@ namespace
 			d.lastArrival = now;
 			d.state = 2;
 			d.fallGraceT = now + 1.0;  // v2.41: it settles first
+			if (d.setupHold) {  // v2.86.2: let go (unless it stays frozen anyway: DriveSetVelocity=0)
+				if (!d.frozen) CallVoid(N::FREEZE_ENTITY_POSITION, d.veh, 0);
+				d.setupHold = false;
+			}
 			if (!strcmp(d.tpWhy, "start")) {
 				if (g_cfg.driveInput && d.inpHow.find("binds") != std::string::npos)
 					Notify("Drive ON on GTA's ground: your BeamNG controls drive it. %s: pad to GTA and back. %s: stop.", g_cfg.padToggle >= 0 ? kPadName[g_cfg.padToggle] : "-",
@@ -13907,28 +13967,28 @@ namespace
 		d.foot = out;
 		const int ped = Call<int>(N::PLAYER_PED_ID);
 		if (out && d.bike) {
-			// v2.84: a frozen bike pinned to BeamNG's every tick can't be picked up: you lifted it, it didn't move, you fell off (and a
-			// BeamNG bike parked on its side pinned GTA's on its side too). A bike is stood up on its wheels where it is, facing the way it
-			// faced, and left to GTA's physics (not frozen, not moved) until you're back on; then BeamNG's bike comes to it, upright
-			PsOff("you got off the bike: it stands on its wheels, GTA's physics", false);
-			NVec3 fw{}, rt{}, up{}, ps{};
-			CallVoid(N::GET_ENTITY_MATRIX, d.veh, &fw, &rt, &up, &ps);
-			const float yaw = float(atan2(-fw.x, fw.y) / kDeg);
+			// v2.84 stood GTA's bike up on its wheels here and left it to GTA (a frozen bike pinned to BeamNG's can't be picked up).
+			// v2.86.2 (your 2.86.1 test: BeamNG's bike lay on its side, GTA's stood upright at once): GTA's bike takes BeamNG's fall: its
+			// rotation every tick and, loosely, its position (BikeFallTick), not frozen, GTA's gravity and ground kept. When BeamNG's bike comes
+			// to rest (or you go to lift it) it is GTA's, lying as BeamNG's lies, so GTA lets you lift it. Back on: as before (BeamNG's bike
+			// put upright, repaired, under you)
+			PsOff("you got off the bike: it falls as BeamNG's does, then it's GTA's", false);
 			CallVoid(N::FREEZE_ENTITY_POSITION, d.veh, 0);
 			CallVoid(N::SET_ENTITY_COLLISION, d.veh, 1, 1);
 			CallVoid(N::SET_ENTITY_HAS_GRAVITY, d.veh, 1);
-			CallVoid(N::SET_ENTITY_VELOCITY, d.veh, 0.0f, 0.0f, 0.0f);
-			CallVoid(N::SET_ENTITY_ANGULAR_VELOCITY, d.veh, 0.0f, 0.0f, 0.0f);
-			CallVoid(N::SET_ENTITY_ROTATION, d.veh, 0.0f, 0.0f, yaw, 2, 1);
-			CallVoid(N::SET_VEHICLE_ON_GROUND_PROPERLY, d.veh, 5.0f);
-			g_dset.valid = false;  // (drawn where GTA's bike is now, not at BeamNG's last pose)
-			d.setValid = false;    // (nothing set on it until you're back on: the rotation read-back check waits)
+			d.bikeFall = true;
+			d.bikeFallT = NowSeconds();
+			d.bikeRestT = 0;
+			g_dset.valid = false;  // (drawn where GTA's bike is, which now follows BeamNG's)
+			d.setValid = false;    // (the rotation read-back check stays off for a bike you got off)
 			CallVoid(N::SET_ENTITY_VISIBLE, ped, 1, 0);
 			CallVoid(N::RESET_ENTITY_ALPHA, ped);
-			Log("drive (v2.84): you got off the bike: GTA's bike stood up on its wheels (facing %.0f deg) and left to GTA's physics; BeamNG keeps its bike parked; "
-			    "get back on to drive (BeamNG's bike is put upright under you), %s ends drive mode", yaw, KeyName(g_cfg.driveKey));
-			Notify("You got off: the bike stands. Get back on to ride. %s: drive mode off.", KeyName(g_cfg.driveKey));
+			Log("drive (v2.86.2): you got off the bike: GTA's bike follows BeamNG's fall (its rotation; its position loosely) until BeamNG's bike rests or "
+			    "you go to lift it, then it's GTA's, lying as BeamNG's lies; get back on to drive (BeamNG's bike is put upright under you), %s ends drive mode",
+				KeyName(g_cfg.driveKey));
+			Notify("You got off: the bike falls as BeamNG's does. Lift it and get back on to ride. %s: drive mode off.", KeyName(g_cfg.driveKey));
 		} else if (!out && d.bike && g_cfg.world) {
+			d.bikeFall = false;  // v2.86.2
 			// v2.84: back on: BeamNG's bike goes where GTA's stands, upright (as at F10: the hidden bike waits ghosted until it's there)
 			CallVoid(N::SET_ENTITY_COLLISION, d.veh, 0, 1);
 			CallVoid(N::SET_ENTITY_HAS_GRAVITY, d.veh, 0);
@@ -14363,11 +14423,14 @@ namespace
 			// paused (v2.61: or you got out): brake to a stop, then the parking brake (a parking brake at speed would spin the car,
 			// and a held brake at a standstill makes BeamNG's automatic gearbox reverse). v2.01: "p" tells
 			// the BeamNG mod to let go of your bindings and do the same.
-			const bool fast = fabs(d.speed) > 3.0;
+			// v2.86.2: you came off the bike and BeamNG's bike is still going (BikeFallTick): no brake, no parking brake, so BeamNG's
+			// physics carry it (it slides, tumbles or rolls on); it parks as before once it has come to rest or you go to lift it
+			const bool fast = fabs(d.speed) > 3.0, coast = d.foot && d.bike && d.bikeFall && !paused;
 			thr = lr = 0.0f;
-			brk = (paused || d.foot) && fast ? 0.6f : 0.0f;
-			hb = (paused || d.foot) && !fast;
+			brk = (paused || d.foot) && fast && !coast ? 0.6f : 0.0f;
+			hb = (paused || d.foot) && !fast && !coast;
 		}
+		const bool bikeCoast = d.foot && d.bike && d.bikeFall && !paused;  // (v2.86.2: "p" off too: BeamNG's mod would brake it itself)
 		const int  flt = g_cfg.driveFilter >= 0 ? g_cfg.driveFilter
 		                 : rawIn ? std::max(0, d.lastDev)
 		                         : (Call<int>(N::IS_USING_KEYBOARD_AND_MOUSE, 2) ? 0 : 1);
@@ -14375,7 +14438,7 @@ namespace
 		{
 			char msg[1024];
 			snprintf(msg, sizeof(msg), "{\"t\":\"drive\",\"q\":%u,\"thr\":%.3f,\"brk\":%.3f,\"str\":%.3f,\"hb\":%d,\"flt\":%d,\"pad\":\"%s\",\"keys\":\"%s\",\"m\":%d,\"p\":%d,\"gp\":%d,\"out\":%d}",
-				++d.sendSeq, thr, brk, str, hb ? 1 : 0, flt, padStr, keyStr.c_str(), d.padGta ? 1 : 0, (paused || d.state == 3 || d.foot) ? 1 : 0,  // v2.4: state 3 = GTA's ground being built: brakes on
+				++d.sendSeq, thr, brk, str, hb ? 1 : 0, flt, padStr, keyStr.c_str(), d.padGta ? 1 : 0, (paused || d.state == 3 || (d.foot && !bikeCoast)) ? 1 : 0,  // v2.4: state 3 = GTA's ground being built: brakes on
 				(paused && g_cfg.pauseSync) ? 1 : 0, d.foot ? 1 : 0);  // v2.43: GTA paused: BeamNG pauses too; v2.61: you got out
 			DrvSend(msg);
 		}
@@ -14812,7 +14875,9 @@ namespace
 			}
 		}
 		if (g_cfg.puppetSolid && !d.foot) PsTick(O, R0, F0, U0, R, F, U, d.carV, ft, now);  // v2.77: solid, moved by its speed
-		else if (!(d.foot && d.bike)) {  // v2.84: a bike you got off is GTA's (not pinned to BeamNG's)
+		else if (d.foot && d.bike) {  // v2.84: a bike you got off is GTA's (not pinned to BeamNG's); v2.86.2: once BeamNG's fall is over
+			if (d.bikeFall) BikeFallTick(O, R, F, U, V, now);
+		} else {
 			DrvSetPuppet(O, R, F, U, V);
 			if (d.bike && !d.foot) BikeSteerFromLean(d.veh, R, U);
 		}

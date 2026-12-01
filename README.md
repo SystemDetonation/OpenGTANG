@@ -16,6 +16,7 @@ OpenGTANG is a fork of [GTA x Beam](https://github.com/Treto420/GTANG) by **Tret
 - [Crashing and being thrown off](#crashing-and-being-thrown-off)
 - [GTA's bikes in traffic](#gtas-bikes-in-traffic)
 - [Bike settings](#bike-settings)
+- [Starting a ride (F10)](#starting-a-ride-f10)
 - [Known issues](#known-issues)
 - [History](#history)
 
@@ -43,14 +44,17 @@ GTA leans its own bikes from the front wheel's steer, and poses the rider from t
 - The bike you see is always drawn at BeamNG's exact lean. The steer only makes GTA's hidden bike and your rider follow it.
 
 ## Getting off and back on
-- **Getting off:** GTA's bike is stood up on its wheels where it is, facing the way it was going, and left to GTA's physics, so you can walk around it and pick it up. BeamNG's bike stays parked.
-- **Getting back on:** BeamNG's bike is put upright where GTA's bike stands, and BeamNG takes over again. You don't need to press F10 again.
+- **Getting off (or being thrown off):** BeamNG keeps the bike going: it slides, rolls on or tips over as BeamNG's physics say, with no brakes put on it. GTA's bike follows BeamNG's (its lean and roll exactly, its position loosely), so it doesn't stop dead. *(since 2.86.2)*
+- **Once BeamNG's bike comes to rest** (still for 0.6 s), or you walk up to lift it, GTA's bike is left to GTA lying exactly as BeamNG's lies, so GTA lets you lift it like any fallen bike. BeamNG's bike then parks.
+- **Getting back on:** BeamNG's bike is put upright and repaired where GTA's bike stands, and BeamNG takes over again. You don't need to press F10 again.
 - A bike that leans onto its stand when it's put down still counts as facing the right way.
 
 ## Crashing and being thrown off
 You're still thrown off in a crash, GTA style, but **BeamNG's bike decides when** (since 2.86.1):
 - When BeamNG's bike **falls over**: leaning past 70° for 0.15 s.
 - When BeamNG's bike **crashes hard**: losing 30 km/h within 0.1 s.
+
+After you come off, the bike carries on as BeamNG's physics say (see [Getting off and back on](#getting-off-and-back-on)).
 
 GTA can't throw you off by itself while you're riding a BeamNG bike. In 2.86 it could: a small prop could tip GTA's hidden bike while your BeamNG bike rode on upright, and you came off for nothing. GTA's own knock-off comes back as soon as drive mode ends.
 
@@ -78,9 +82,13 @@ In `GtaBeamD1.ini` (Ctrl+F11 reloads it in game; the F7 menu has the lean settin
 - In first person you sit in GTA's bike's seat, not BeamNG's. Matching picks the closest seat, and seat adjust (Ctrl+Shift+F10) fine-tunes it.
 - GTA has no exact match for some BeamNG bikes. The closest of the same kind is used.
 
+## Starting a ride (F10)
+Since 2.86.2, F10 puts BeamNG's bike on the streamed GTA ground and checks that it stands before it is streamed into GTA. If it falls through (the ground's collision wasn't ready yet), it's put back and checked again. GTA's bike is held still meanwhile, about half a second.
+
 ## History
 - **2.84:** motorcycles: BeamNG bikes on GTA bikes, lean steering, getting off and on, bike crash weights.
 - **2.85:** bike matching by kind, the bike crash box for GTA's bikes, bikes landing on their stand.
 - **2.86.1:** BeamNG's bike decides when you're thrown off.
+- **2.86.2:** a bike you come off keeps going with BeamNG's physics until it rests; F10 streams the bike only once it stands on the ground.
 
 Credits: GTA x Beam by [Treto420](https://github.com/Treto420/GTANG). The full credits and licences are in the [main README](https://github.com/SystemDetonation/OpenGTANG#credits-and-licences).
