@@ -1,6 +1,6 @@
 @echo off
 rem Rebuilds the mod with Visual Studio 2022. Only needed if you want to build it yourself.
-rem OpenGTANG 2.85 builds two files for the GTA folder:
+rem OpenGTANG 2.86 builds two files for the GTA folder:
 rem   GtaBeamD1.asi       the small loader Script Hook V loads (loader.cpp)
 rem   GtaBeamD1_core.dll  the mod itself (GtaBeamD1.cpp + carmodel.cpp), loaded by the loader. The F7 menu's
 rem                       "Restart the OpenGTANG mod?" (or Ctrl+Shift+F7) loads a new one without restarting GTA.

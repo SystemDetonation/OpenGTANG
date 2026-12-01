@@ -1,4 +1,4 @@
-// loader.cpp - the OpenGTANG loader (GtaBeamD1.asi), v2.85.
+// loader.cpp - the OpenGTANG loader (GtaBeamD1.asi), v2.86.
 //
 // Script Hook V loads an .asi once and can't unload it, so every new build of the mod used to need a GTA restart. This small
 // .asi is what Script Hook V loads now. It loads the mod itself, GtaBeamD1_core.dll next to it, from a copy in
