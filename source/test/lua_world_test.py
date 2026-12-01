@@ -274,7 +274,7 @@ check(abs(pos['x'] - (84.0 - 0.2)) < 0.05 and abs(pos['y'] - 164.0) < 0.05 and a
 check(any('rotation convention that works' in l for l in w['logs']), 'the convention is logged')
 tps_before = ev(w, 'VEH.tps')
 w['inbox'].append(json.dumps({'t': 'tp', 'p': [83.0, 165.0, 230.3], 'f': [0, 1, 0], 'u': [0, 0, 1], 'o': [0, 0.2, -0.45], 'lift': 0.2, 'why': 'fell'}))
-frame(w, 20)
+frame(w, 45)   # (v2.86.2: + the settle, 0.35 s standing still before tp_ok)
 tp2 = msgs(w, 'tp_ok')
 check(len(tp2) == 2 and ev(w, 'VEH.tps') - tps_before == 1, 'second teleport: convention and offset remembered: 1 try (%d)' % (ev(w, 'VEH.tps') - tps_before))
 fwd = ev(w, 'VEH:getDirectionVector()')
@@ -284,8 +284,21 @@ w['inbox'].append(json.dumps({'t': 'tp', 'p': [500.0, 500.0, 230.0], 'f': [1, 0,
 frame(w, 30)
 check(len(msgs(w, 'tp_ok')) == 2, 'teleport waits while there is no tile under the target')
 w['inbox'].append(tile_msg('g_62_62', 496.0, 496.0, 229.0))
-frame(w, 10)
+frame(w, 40)
 check(len(msgs(w, 'tp_ok')) == 3, 'teleport goes once the tile is there')
+# v2.86.2: a car that falls right after it is put down (no collision under it yet) is not reported: it is put there again, and
+# GTA hears "on GTA's ground" only once it stands
+n_ok = len(msgs(w, 'tp_ok'))
+w['ge'].execute("FALL_TPS = VEH.tps + 1 VEH._gp = VEH._gp or VEH.getPosition function VEH:getPosition() local p = VEH._gp(self) if SETTLE_ON and self.tps == FALL_TPS then p = { x = p.x, y = p.y, z = p.z - 3 } end return p end")
+w['ge'].execute("SETTLE_ON = true")
+w['inbox'].append(json.dumps({'t': 'tp', 'p': [84.0, 164.0, 230.4], 'f': [1, 0, 0], 'u': [0, 0, 1], 'o': [0, 0, 0], 'lift': 0.2, 'why': 'falltest'}))
+frame(w, 8)
+check(len(msgs(w, 'tp_ok')) == n_ok, "v2.86.2: no 'on GTA ground' while the car falls")
+frame(w, 120)
+w['ge'].execute("SETTLE_ON = false")
+check(any('FELL' in l for l in w['logs']), 'v2.86.2: the fall after the teleport is seen and logged')
+check(any('falltest' in l and 'stands on GTA' in l and '1 falls before' in l for l in w['logs']), 'v2.86.2: put there again, then reported standing')
+check(len(msgs(w, 'tp_ok')) == n_ok + 1, "v2.86.2: one 'on GTA ground' once it stands (%d)" % (len(msgs(w, 'tp_ok')) - n_ok))
 
 # ======================================================================== fresh start: old tiles go after the teleport
 w['inbox'].append('{"t":"map","ox":0,"oy":0,"zl":200,"fresh":0}')   # new origin = fresh
@@ -295,8 +308,8 @@ check(mo['epoch'] == 2, 'a new origin starts epoch 2 (%s)' % mo['epoch'])
 check(ev(w, 'OBJS.gtab_g_10_20') is not None, 'old tiles stay until the car is on new ground')
 w['inbox'].append(tile_msg('g_0_0', 0.0, 0.0, 230.0))
 w['inbox'].append(json.dumps({'t': 'tp', 'p': [4.0, 4.0, 230.2], 'f': [1, 0, 0], 'u': [0, 0, 1], 'o': [0, 0, 0], 'lift': 0.2, 'why': 'start'}))
-frame(w, 30)
-check(len(msgs(w, 'tp_ok')) == 4, 'teleport on the new ground')
+frame(w, 55)
+check(len(msgs(w, 'tp_ok')) == 5, 'teleport on the new ground')
 frame(w, 3)
 check(ev(w, 'OBJS.gtab_g_10_20') is None and ev(w, 'OBJS.gtab_g_0_0') is not None, 'old-epoch tiles removed after the teleport, new ones stay')
 

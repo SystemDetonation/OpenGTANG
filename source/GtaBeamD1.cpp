@@ -12698,9 +12698,14 @@ namespace
 			std::string conv, api;
 			JsonStr(tp, "conv", conv);
 			JsonStr(tp, "api", api);
-			Log("drive: BeamNG's car is on GTA's ground (%s): %.0f cm off sideways, %.0f cm %s, speed after %.2f m/s; rotation %s via %s (%s), %.0f tries; %.1f s after asking",
+			double settle = -1, falls = 0;  // v2.86.2: the BeamNG mod reports it only once the car stands (an older mod: no "settle")
+			JsonNumC(tp.c_str(), "settle", settle);
+			JsonNumC(tp.c_str(), "falls", falls);
+			Log("drive: BeamNG's car is on GTA's ground (%s): %.0f cm off sideways, %.0f cm %s, speed after %.2f m/s; rotation %s via %s (%s), %.0f tries; %.1f s after asking%s",
 				d.tpWhy, eh * 100.0, fabs(ev) * 100.0, ev >= 0 ? "high" : "low", v, conv.c_str(), api.c_str(), keep > 0 ? "damage kept" : "BeamNG's reset: repaired", tries,
-				now - d.tpFirstT);
+				now - d.tpFirstT,
+				settle >= 0 ? ("; (v2.86.2) standing " + std::to_string(int(settle * 1000)) + " ms after it was put down, " + std::to_string(int(falls)) + " falls through before").c_str()
+				            : "; (the BeamNG mod is older than 2.86.2: not checked for standing)");
 			d.fallGraceT = std::max(d.fallGraceT, now + 1.5);  // v2.7: no crash damage while it settles
 			// the fixed mapping from here on: GTA = BeamNG + origin, WorldZLift lower (no rotation)
 			d.fixedMap = true;
