@@ -25,6 +25,11 @@ All of that is Treto420's work. OpenGTANG adds motorcycles, an in-game menu, a o
 - [Credits and licences](#credits-and-licences)
 
 ## What OpenGTANG adds
+New in **2.86.2** (fixes):
+- **F10 no longer drops your car through the ground.** BeamNG puts its car on the streamed GTA ground and checks it is standing before the car is streamed into GTA. If it falls through (the ground's collision wasn't ready yet), it is put back and checked again. GTA's car is held where it is while this happens (about half a second).
+- **Bikes: coming off doesn't stop the bike dead.** When you're thrown off or jump off, BeamNG's physics keep the bike going (sliding, rolling on, tipping over) and GTA's bike follows it. Once it comes to rest GTA lets you lift it, and getting back on puts it upright and repaired under you, as before.
+- The BeamNG mod changed: copy `gtabridge` over the old one and restart BeamNG.
+
 New in **2.86.1** (fixes):
 - **Bikes: BeamNG's bike decides when you're thrown off.** GTA can no longer throw you off on its own (a small prop could tip GTA's hidden bike while BeamNG's rode on). You're still thrown off when BeamNG's bike falls over or crashes hard. Settings: `BikeThrowBy`, `BikeThrowLeanDeg`, `BikeThrowKmh`.
 - **Restart GTA** starts GTA without BattlEye (`PlayGTAV.exe -nobattleye`), so it no longer hangs.
@@ -58,11 +63,11 @@ New in **2.85**:
 - A PC that can run both games at once. 8 GB of video memory or more is recommended; video memory is what runs out first.
 
 ## Download
-Get **`OpenGTANG_v2.86.1.zip`** from **[Releases](https://github.com/SystemDetonation/OpenGTANG/releases/latest)**. Don't use the green **Code** button: that's the source code. Unzip it anywhere.
+Get **`OpenGTANG_v2.86.2.zip`** from **[Releases](https://github.com/SystemDetonation/OpenGTANG/releases/latest)**. Don't use the green **Code** button: that's the source code. Unzip it anywhere.
 
 Inside:
 ```
-OpenGTANG_v2.86.1\
+OpenGTANG_v2.86.2\
   GTA\        -> goes into your GTA V folder
   BeamNG\     -> the gtabridge folder goes into BeamNG's mods folder
   INSTALL.txt, README.md, ORIGINAL_README.md, LICENSE, licences\
@@ -113,7 +118,7 @@ The classic keys still work: **Shift+F11** gets the car, **F11** puts it on the 
 **From an older OpenGTANG**, or **from Treto420's GTA x Beam (2.77 to 2.85)**:
 1. Back up your `GtaBeamD1.ini` if you changed settings.
 2. Copy the zip's `GTA` files into the GTA V folder and say yes to replacing. GTA x Beam's single `GtaBeamD1.asi` is replaced by the OpenGTANG loader, and `GtaBeamD1_core.dll` is new.
-3. Copy `BeamNG\gtabridge` over the old one in `mods\unpacked` and say yes to replacing. Restart BeamNG: the BeamNG mod changed in 2.86.
+3. Copy `BeamNG\gtabridge` over the old one in `mods\unpacked` and say yes to replacing. Restart BeamNG: the BeamNG mod changed in 2.86.2.
 4. Put your own values back in the new `GtaBeamD1.ini`. An old ini also still works: settings it doesn't have use their defaults.
 
 Later OpenGTANG builds can be swapped in without closing GTA: copy a new `GtaBeamD1_core.dll` over the old one and press **Ctrl+Shift+F7**. A new `GtaBeamD1.asi` still needs a GTA restart.
@@ -177,6 +182,7 @@ Picks made by auto-match are kept in `GtaBeamD1_carmatch.txt` next to GTA, and G
 
 ## Known issues
 The original mod's known issues are in [ORIGINAL_README.md](ORIGINAL_README.md#known-issues). In OpenGTANG:
+- On roads GTA has at two heights (overpasses, ramps), BeamNG's car can still fall through GTA's ground after a jump. The mod puts it back on the last good spot.
 - Auto-match deletes the GTA car it replaces (unless someone else is in it).
 - GTA has no close match for some BeamNG vehicles (a 12 m wheel loader gets GTA's Bulldozer). The closest of the same kind is used.
 - With `PuppetSolid=1` you sit in the GTA car's seat in first person, not BeamNG's. Auto-match picks the closest seat, and seat adjust fine-tunes it.
