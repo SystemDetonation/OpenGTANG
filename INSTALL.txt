@@ -1,4 +1,4 @@
-OpenGTANG 2.85 - install
+OpenGTANG 2.86 - install
 ========================
 OpenGTANG is a fork of GTA x Beam by Treto420 (https://github.com/Treto420/GTANG, MIT licence).
 Drive BeamNG.drive's cars and bikes in GTA V's world. Story mode only.
@@ -37,10 +37,12 @@ YOU NEED
 FIRST DRIVE
    1. Start BeamNG first. Load the level "Grid, Small, Pure" and spawn your car or bike.
    2. Start GTA V in story mode. A message says the mod has loaded.
+      If GTA hangs with no window, it started with BattlEye: start PlayGTAV.exe -nobattleye instead
+      (or add -nobattleye to GTA V's launch options in Steam).
    3. Press F7 and pick "Get car from BeamNG" (the first export takes a while).
    4. Press F10 to drive with your own BeamNG controls. F10 again stops.
 
-UPDATING (from an older OpenGTANG, or from GTA x Beam 2.77 / 2.83)
+UPDATING (from an older OpenGTANG, or from GTA x Beam 2.77 to 2.85)
    Back up your GtaBeamD1.ini if you changed settings. Copy the GTA files over the old ones (say yes to
    replacing; GtaBeamD1_core.dll is new). Copy gtabridge over the old one in mods\unpacked and restart
    BeamNG. Put your own values back in the new ini (an old ini also still works).
