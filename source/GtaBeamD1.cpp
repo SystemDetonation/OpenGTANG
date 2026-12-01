@@ -116,7 +116,7 @@
 #include "carmodel.h"
 #include "shv.h"
 
-#define D1_VERSION "2.86"
+#define D1_VERSION "2.86.1"
 
 namespace
 {
@@ -221,6 +221,7 @@ namespace
 		constexpr UINT64 GET_VEHICLE_TRAILER_VEHICLE = 0x1CDD6BADC297830D; // v2.84: vehicle, Vehicle* trailer (logged only)
 		constexpr UINT64 SET_PED_TO_RAGDOLL = 0xAE99FB955581844A;         // v2.7: ped, time1, time2, type, p4, p5, p6
 		constexpr UINT64 KNOCK_PED_OFF_VEHICLE = 0x45BBCBA77C29A841;      // v2.7
+		constexpr UINT64 SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE = 0x7A6535691B477C48;  // v2.86.1: ped, 0 GTA's default, 1 never
 		constexpr UINT64 SET_VEHICLE_DAMAGE = 0xA1DD317EA8FD4F29;         // v2.7: veh, x y z offset, damage, radius, focusOnModel
 		constexpr UINT64 APPLY_DAMAGE_TO_PED = 0x697157CED63F18D4;        // v2.7: ped, amount, p2, p3, weapon
 		constexpr UINT64 IS_PED_IN_ANY_VEHICLE = 0x997ABD671D25CA0B;      // v2.7
@@ -643,6 +644,9 @@ namespace
 		float       bikeLeanSteer = 1.0f;     // BikeLeanSteer: (v2.84) GTA's front-wheel steer at BikeLeanFullDeg of BeamNG's lean (GTA poses its rider from it); 0 off, < 0 the other way
 		float       bikeLeanFullDeg = 40.0f;  // BikeLeanFullDeg: (v2.84) the lean that gives BikeLeanSteer in full
 		float       bikeLeanFeedback = 1.5f;  // BikeLeanFeedback: (v2.84) extra steer from the gap between GTA's lean and BeamNG's
+		int         bikeThrowBy = 1;          // BikeThrowBy: (v2.86.1) 1: BeamNG's bike decides when you're thrown off; 0: GTA's hidden bike does (as v2.86)
+		float       bikeThrowLeanDeg = 70.0f; // BikeThrowLeanDeg: (v2.86.1) BeamNG's bike leaned past this (fallen over): you're thrown off
+		float       bikeThrowKmh = 30.0f;     // BikeThrowKmh: (v2.86.1) BeamNG's bike lost this much speed within 0.1 s: you're thrown off (0: never by speed)
 		int         trafficProxies = 0;       // TrafficProxies: (v2.83) boxes in BeamNG that take a GTA car's place for a crash while PuppetSolid is on (0: v2.82)
 		int         propProxies = 0;          // PropProxies: (v2.85) that many pole boxes more: tied boxes in BeamNG where GTA's poles stand (0: v2.84)
 		int         truckProxies = 0;         // TruckProxies: (v2.84) that many truck-size boxes more, for trucks and buses up to TruckMaxLengthM (0: v2.83)
@@ -1083,6 +1087,9 @@ namespace
 			c.bikeLeanSteer = std::clamp(IniFloat(path, "BikeLeanSteer", 1.0f), -1.0f, 1.0f);           // v2.84
 			c.bikeLeanFullDeg = std::clamp(IniFloat(path, "BikeLeanFullDeg", 40.0f), 5.0f, 80.0f);      // v2.84
 			c.bikeLeanFeedback = std::clamp(IniFloat(path, "BikeLeanFeedback", 1.5f), 0.0f, 5.0f);      // v2.84
+			c.bikeThrowBy = GetPrivateProfileIntA(kSec, "BikeThrowBy", 1, path) != 0 ? 1 : 0;             // v2.86.1
+			c.bikeThrowLeanDeg = std::clamp(IniFloat(path, "BikeThrowLeanDeg", 70.0f), 30.0f, 120.0f);  // v2.86.1
+			c.bikeThrowKmh = std::clamp(IniFloat(path, "BikeThrowKmh", 30.0f), 0.0f, 200.0f);          // v2.86.1
 			c.psSlowFix = GetPrivateProfileIntA(kSec, "PuppetSlowMoFix", 0, path) != 0;
 			c.psPassCar = GetPrivateProfileIntA(kSec, "PuppetPassCar", 0, path) != 0;  // v2.82
 			c.trafficProxies = std::clamp(int(GetPrivateProfileIntA(kSec, "TrafficProxies", 0, path)), 0, 8);  // v2.83
@@ -12741,6 +12748,8 @@ namespace
 	struct PuppetSolidState
 	{
 		bool     on = false;                  // engaged: collision + gravity on, moved by its speed
+		bool     bikeHeld = false;            // v2.86.1: you're kept on GTA's bike (GTA can't knock you off); BeamNG's bike decides (BikeThrow)
+		double   bikeTipT = 0;                // v2.86.1: since when BeamNG's bike is leaned past BikeThrowLeanDeg
 		bool     haveSet = false;             // a speed was set (or a crash was playing out) last tick: what GTA did since can be read
 		bool     lastHold = false;            // last tick GTA's crash played out (the base is the speed read then)
 		double   lastT = 0;
@@ -12911,6 +12920,15 @@ namespace
 		// 497 of 504 ticks), and a bike in the air makes its rider play the bail-out flail. A bike keeps GTA's ground (v2.77's way)
 		// (GTA still throws you off in a crash: kept on purpose, as you asked after the first test)
 		S.noMap = g_cfg.psNoMap && !d.bike;
+		// v2.86.1 BikeThrowBy=1: GTA can't knock you off its hidden bike (it did on its own: your 2.86 test, a small prop at 30 km/h tipped
+		// GTA's bike while BeamNG's rode on upright, and you were thrown). BeamNG's bike decides: BikeThrow when it falls over or crashes
+		if (d.bike && g_cfg.bikeThrowBy == 1) {
+			CallVoid(N::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE, Call<int>(N::PLAYER_PED_ID), 1);
+			S.bikeHeld = true;
+			S.bikeTipT = 0;
+			Log("bike (v2.86.1): BikeThrowBy 1: GTA can't knock you off its bike; BeamNG's bike throws you off when it leans past %.0f deg for 0.15 s%s", g_cfg.bikeThrowLeanDeg,
+				g_cfg.bikeThrowKmh > 0 ? (" or loses " + std::to_string(int(g_cfg.bikeThrowKmh)) + " km/h within 0.1 s").c_str() : "");
+		}
 		if (d.bike && g_cfg.psNoMap)
 			Log("PuppetNoMap (v2.84): off for this bike: it keeps GTA's ground and gravity, so GTA doesn't take it as in the air (the rider's bail-out flail)");
 		if (S.noMap) {
@@ -12937,11 +12955,24 @@ namespace
 			Log("PuppetNoMap (v2.81): ON: the hidden car ignores GTA's map (walls, kerbs, ground: SET_DISABLE_MAP_COLLISION every tick) and BeamNG's solid posts "
 			    "(SET_ENTITY_NO_COLLISION_ENTITY); gravity off, its height is BeamNG's car's: BeamNG alone hits walls, kerbs and posts; GTA's cars, people and props still hit it");
 	}
+	// v2.86.1: GTA's own knock-off back (GTA's default) and, with throw, you're knocked off the bike now (BeamNG's bike fell or crashed)
+	void BikeLetGo(const char* why, bool thrw)
+	{
+		PuppetSolidState& S = g_ps;
+		if (!S.bikeHeld) return;
+		S.bikeHeld = false;
+		S.bikeTipT = 0;
+		const int ped = Call<int>(N::PLAYER_PED_ID);
+		CallVoid(N::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE, ped, 0);
+		if (thrw) CallVoid(N::KNOCK_PED_OFF_VEHICLE, ped);
+		Log("bike (v2.86.1): %s%s", thrw ? "THROWN OFF: " : "GTA's knock-off back: ", why);
+	}
 	// ghost: back to v2.76's ghost while the drive goes on (BeamNG's car put back after a fall); else the caller sets collision
 	void PsOff(const char* why, bool ghost)
 	{
 		PuppetSolidState& S = g_ps;
 		DriveState&       d = g_drv;
+		BikeLetGo(why, false);  // v2.86.1 (before the return: nothing must leave you stuck on a bike)
 		if (!S.on) return;
 		S.on = S.haveSet = S.lastHold = S.wOk = false;
 		S.holdUntil = 0;
@@ -13132,6 +13163,12 @@ namespace
 			if (sp < 0.3) continue;
 			const double l = sp - (V[0] * h.second[0] + V[1] * h.second[1]) / sp;  // (speed lost along the way it went)
 			if (l > loss) loss = l, s0 = sp, dir[0] = h.second[0] / sp, dir[1] = h.second[1] / sp;
+		}
+		// v2.86.1: BeamNG's bike crashed hard (lost BikeThrowKmh within 0.1 s): you're thrown off
+		if (d.bike && S.bikeHeld && g_cfg.bikeThrowKmh > 0 && loss * 3.6 >= g_cfg.bikeThrowKmh) {
+			char why[128];
+			snprintf(why, sizeof(why), "BeamNG's bike crashed (lost %.0f km/h within 0.1 s at %.0f km/h)", loss * 3.6, s0 * 3.6);
+			BikeLetGo(why, true);
 		}
 		if (loss <= 1.0 && jolt <= 1.5) return;
 		S.beamHitT = now;
@@ -13548,6 +13585,17 @@ namespace
 		if (d.bike) {  // v2.84: GTA leans its own bike (and its rider with it) to BeamNG's lean
 			const double Rc[3] = { rt.x, rt.y, rt.z }, Uc[3] = { up.x, up.y, up.z };
 			BikeSteerFromLean(veh, R, U, Rc, Uc);
+			// v2.86.1: BeamNG's bike fell over (leaned past BikeThrowLeanDeg for 0.15 s): you're thrown off, as GTA would in a crash
+			if (S.bikeHeld) {
+				const double ul = PsLen(U), upr = ul > 1e-6 ? U[2] / ul : 1.0;
+				if (upr >= cos(double(g_cfg.bikeThrowLeanDeg) * kDeg)) S.bikeTipT = 0;
+				else if (S.bikeTipT <= 0) S.bikeTipT = now;
+				else if (now - S.bikeTipT >= 0.15) {
+					char why[128];
+					snprintf(why, sizeof(why), "BeamNG's bike fell over (leaned %.0f deg for %.2f s)", acos(std::clamp(upr, -1.0, 1.0)) / kDeg, now - S.bikeTipT);
+					BikeLetGo(why, true);
+				}
+			}
 		}
 		const double rx = E[0] - P[0], ry = E[1] - P[1], rz = E[2] - P[2], eh = hypot(rx, ry), el = sqrt(rx * rx + ry * ry + rz * rz), ez = rz;
 		if (S.noMap) {  // v2.81: GTA's map and BeamNG's solid posts don't stop it (BeamNG alone hits them)
@@ -15724,6 +15772,18 @@ namespace
 			Notify("Auto-match: cancelled.");
 		} else if (g_drv.state != 0) {
 			DriveStop("F11", true);  // v2.0: F11 first ends drive mode
+		} else if (g_tgt.mode != 0 && [] {
+			           // v2.86.1: you're in another GTA car than the one it's on (your 2.86 test: you drowned, got into a new car, and F11
+			           // went on cycling the sunken one: compare, then detach): F11 takes it to the car you're in
+			           const int ped = Call<int>(N::PLAYER_PED_ID);
+			           const int cur = Call<int>(N::IS_PED_IN_ANY_VEHICLE, ped, 0) ? Call<int>(N::GET_VEHICLE_PED_IS_IN, ped, 0) : 0;
+			           return cur != 0 && cur != g_tgt.veh;
+		           }()) {
+			const int ped = Call<int>(N::PLAYER_PED_ID), was = g_tgt.veh, cur = Call<int>(N::GET_VEHICLE_PED_IS_IN, ped, 0);
+			Detach("you're in another car");
+			Log("F11 (v2.86.1): it was on GTA car %d, you're in GTA car %d: moved to the car you're in", was, cur);
+			if (g_cfg.autoMatch) AutoMatchStart(cur);
+			else Attach(cur);
 		} else if (g_tgt.mode == 0) {
 			if (g_cfg.autoMatch) AutoMatchStart(FindTargetCar());  // v2.85
 			else Attach();
@@ -16777,7 +16837,8 @@ namespace
 	}
 
 	// v2.85 (OpenGTANG): Restart GTA. A hidden PowerShell waits for this GTA to close (and Steam's launcher after it), then starts
-	// GTA again: RestartGtaCommand from the ini, else Steam's GTA V (Legacy 271590, Enhanced 3240220), else PlayGTAV.exe.
+	// GTA again: RestartGtaCommand from the ini, else PlayGTAV.exe -nobattleye -noBE, else Steam's GTA V (Legacy 271590, Enhanced
+	// 3240220). v2.86.1: PlayGTAV.exe first (2.86's Steam URL started GTA with BattlEye: GTA5_BE.exe, no game window with Script Hook V)
 	bool LaunchGtaAgain()
 	{
 		char exe[MAX_PATH] = {};
@@ -16786,12 +16847,12 @@ namespace
 		const size_t      sl = dir.find_last_of("\\/");
 		dir = sl == std::string::npos ? std::string(".") : dir.substr(0, sl);
 		const std::string exeName = sl == std::string::npos ? std::string(exe) : std::string(exe + sl + 1);
-		std::string       what = g_cfg.restartGtaCmd;
+		std::string       what = g_cfg.restartGtaCmd, args;
 		if (what.empty()) {
 			const bool enhanced = _stricmp(exeName.c_str(), "GTA5_Enhanced.exe") == 0;
-			if (FileExists((dir + "\\steam_api64.dll").c_str())) what = enhanced ? "steam://rungameid/3240220" : "steam://rungameid/271590";
-			else if (FileExists((dir + "\\PlayGTAV.exe").c_str())) what = dir + "\\PlayGTAV.exe";
-			else what = exe;
+			if (FileExists((dir + "\\PlayGTAV.exe").c_str())) what = dir + "\\PlayGTAV.exe", args = "-nobattleye -noBE";
+			else if (FileExists((dir + "\\steam_api64.dll").c_str())) what = enhanced ? "steam://rungameid/3240220" : "steam://rungameid/271590";
+			else what = exe, args = "-nobattleye -noBE";
 		}
 		auto q = [](const std::string& v) {
 			std::string o = "'";
@@ -16803,10 +16864,10 @@ namespace
 		};
 		const bool  url = what.find("://") != std::string::npos;
 		std::string ps = "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id " + std::to_string(GetCurrentProcessId()) +
-		                 " -Timeout 120; $n=0; while ((Get-Process -Name PlayGTAV,GTAVLauncher,GTA5,GTA5_Enhanced) -and $n -lt 90) { Start-Sleep 1; $n++ }; "
-		                 "Start-Sleep 3; Start-Process " + q(what) + (url ? std::string() : " -WorkingDirectory " + q(dir));
+		                 " -Timeout 120; $n=0; while ((Get-Process -Name PlayGTAV,GTAVLauncher,GTA5,GTA5_BE,GTA5_Enhanced,GTA5_Enhanced_BE) -and $n -lt 90) { Start-Sleep 1; $n++ }; "
+		                 "Start-Sleep 3; Start-Process " + q(what) + (url ? std::string() : " -WorkingDirectory " + q(dir)) + (args.empty() ? std::string() : " -ArgumentList " + q(args));
 		std::string cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"" + ps + "\"";
-		Log("restart (v2.85): GTA V starts again with: %s", what.c_str());
+		Log("restart (v2.86.1): GTA V starts again with: %s%s%s", what.c_str(), args.empty() ? "" : " ", args.c_str());
 		STARTUPINFOA        si{ sizeof(si) };
 		PROCESS_INFORMATION pi{};
 		std::vector<char>   buf(cmd.begin(), cmd.end());

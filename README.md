@@ -25,6 +25,11 @@ All of that is Treto420's work. OpenGTANG adds motorcycles, an in-game menu, a o
 - [Credits and licences](#credits-and-licences)
 
 ## What OpenGTANG adds
+New in **2.86.1** (fixes):
+- **Bikes: BeamNG's bike decides when you're thrown off.** GTA can no longer throw you off on its own (a small prop could tip GTA's hidden bike while BeamNG's rode on). You're still thrown off when BeamNG's bike falls over or crashes hard. Settings: `BikeThrowBy`, `BikeThrowLeanDeg`, `BikeThrowKmh`.
+- **Restart GTA** starts GTA without BattlEye (`PlayGTAV.exe -nobattleye`), so it no longer hangs.
+- **F11** moves the BeamNG car to the GTA car you're in, when it was still on another one (after you died or switched cars).
+
 New in **2.86**, merged from Treto420's own GTA x Beam 2.84 and 2.85 (with his OK):
 - **Truck and bus crashes.** Trucks and buses up to 16 m get a truck-size crash box in BeamNG (8, 10.5 and 13 m long, up to 13 t), so crashing into one crumples your car instead of teleporting you onto it. A semi's cab and trailer each get their own box.
 - **Poles.** Traffic lights and street lamps get a box tied to the ground in BeamNG, so hitting one really dents your car. GTA's physics still snaps the pole; then the box comes loose and falls with it.
@@ -53,11 +58,11 @@ New in **2.85**:
 - A PC that can run both games at once. 8 GB of video memory or more is recommended; video memory is what runs out first.
 
 ## Download
-Get **`OpenGTANG_v2.86.zip`** from **[Releases](https://github.com/SystemDetonation/OpenGTANG/releases/latest)**. Don't use the green **Code** button: that's the source code. Unzip it anywhere.
+Get **`OpenGTANG_v2.86.1.zip`** from **[Releases](https://github.com/SystemDetonation/OpenGTANG/releases/latest)**. Don't use the green **Code** button: that's the source code. Unzip it anywhere.
 
 Inside:
 ```
-OpenGTANG_v2.86\
+OpenGTANG_v2.86.1\
   GTA\        -> goes into your GTA V folder
   BeamNG\     -> the gtabridge folder goes into BeamNG's mods folder
   INSTALL.txt, README.md, ORIGINAL_README.md, LICENSE, licences\
@@ -152,7 +157,7 @@ Up / Down pick, Left / Right change, Enter does it, Backspace or F7 closes. Chan
 - **Bikes**: lean steer, full lean, lean feedback.
 - **Other**: reload the ini and json files, close.
 - **Restart GTA/Mod** (in red, at the bottom). Each button asks Yes / No first:
-  - **Restart Grand Theft Auto V?** stops drive mode, closes GTA and starts it again: through Steam for the Steam version, else with `PlayGTAV.exe`. Unsaved story progress is lost. If it doesn't come back for your launcher, set `RestartGtaCommand` in the ini to the link or .exe that starts your GTA.
+  - **Restart Grand Theft Auto V?** stops drive mode, closes GTA and starts it again with `PlayGTAV.exe -nobattleye`. Unsaved story progress is lost. If it doesn't come back for your launcher, set `RestartGtaCommand` in the ini to the link or .exe that starts your GTA.
   - **Restart the OpenGTANG mod?** stops drive mode, takes the car off, unloads the mod and loads it again, without closing GTA.
 
 ## Settings
@@ -164,8 +169,9 @@ Everything is in `GtaBeamD1.ini`, with comments. The original settings are expla
 - `TrafficProxies=5`: crash boxes in BeamNG for GTA's traffic, including one bike-size box.
 - `TruckProxies=3`, `TruckMaxLengthM=16`: truck-size crash boxes for GTA's trucks and buses up to that length (from Treto420's 2.84).
 - `PropProxies=3`: boxes tied to the ground where GTA's traffic lights and street lamps stand (from Treto420's 2.85).
-- `RestartGtaCommand=`: what Restart GTA starts. Empty: Steam's GTA V Legacy (`steam://rungameid/271590`), else `PlayGTAV.exe`.
+- `RestartGtaCommand=`: what Restart GTA starts. Empty: `PlayGTAV.exe -nobattleye -noBE` (without BattlEye), else Steam's GTA V.
 - `BikeLeanSteer`, `BikeLeanFullDeg`, `BikeLeanFeedback`: how a GTA bike follows BeamNG's lean.
+- `BikeThrowBy=1`: on a bike, BeamNG's bike decides when you're thrown off: when it falls over (`BikeThrowLeanDeg=70`) or crashes hard (`BikeThrowKmh=30`). `0`: GTA's hidden bike decides, as in 2.86.
 
 Picks made by auto-match are kept in `GtaBeamD1_carmatch.txt` next to GTA, and GTA's measured model sizes in `GtaBeamD1_carsizes.txt`.
 
@@ -175,7 +181,7 @@ The original mod's known issues are in [ORIGINAL_README.md](ORIGINAL_README.md#k
 - GTA has no close match for some BeamNG vehicles (a 12 m wheel loader gets GTA's Bulldozer). The closest of the same kind is used.
 - With `PuppetSolid=1` you sit in the GTA car's seat in first person, not BeamNG's. Auto-match picks the closest seat, and seat adjust fine-tunes it.
 - **BattlEye:** GTA V Legacy can now start with BattlEye (`GTA5_BE.exe`), and then it hangs with no game window while Script Hook V mods are installed. Start it without BattlEye: `PlayGTAV.exe -nobattleye`, or add `-nobattleye` to its Steam launch options.
-- **Restart GTA** was tested with the Steam version. The Rockstar and Epic versions are started with `PlayGTAV.exe`; if that doesn't work for yours, set `RestartGtaCommand`.
+- **Restart GTA** was tested with the Steam version. It starts `PlayGTAV.exe -nobattleye`; if that doesn't work for yours, set `RestartGtaCommand`.
 
 ## Troubleshooting and bug reports
 - **Nothing happens in GTA**:
