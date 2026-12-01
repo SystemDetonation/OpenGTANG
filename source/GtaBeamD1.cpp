@@ -2237,6 +2237,7 @@ namespace
 		uint32_t tnN2 = 0;
 		double   poseMinSt = -1e30;    // poses older than this (BeamNG time) are from before the teleport
 		bool     tpSent = false;       // state 3: the teleport request went out
+		bool     setupHold = false;    // v2.86.2: GTA's car frozen where it is while state 3 waits for BeamNG (no collision, it sank)
 		double   tpT = 0, tpFirstT = 0;
 		uint32_t tpSeen = 0;
 		const char* tpWhy = "start";
@@ -11850,10 +11851,11 @@ namespace
 					memcpy(L.V, d.lastV, sizeof(L.V));
 				}
 			}
-			if (d.frozen || d.foot) {
+			if (d.frozen || d.foot || d.setupHold) {  // (v2.86.2: F10 off while it waited for BeamNG)
 				CallVoid(N::FREEZE_ENTITY_POSITION, d.veh, 0);
 				d.frozen = false;
 			}
+			d.setupHold = false;
 			CallVoid(N::SET_ENTITY_VELOCITY, d.veh, 0.0f, 0.0f, 0.0f);
 			CallVoid(N::SET_ENTITY_HAS_GRAVITY, d.veh, 1);
 			CallVoid(N::SET_ENTITY_COLLISION, d.veh, 1, 1);
@@ -12664,6 +12666,13 @@ namespace
 	void DriveSetupTick(const CamSample& c, double now)
 	{
 		DriveState& d = g_drv;
+		// v2.86.2: GTA's car (collision and gravity off since F10) held where it is until BeamNG's car stands on GTA's ground: your
+		// 2.86.2 test, it sank through GTA's ground while BeamNG checked the ground under its car (that wait is 0.4-0.8 s longer now)
+		if (!d.setupHold && d.veh && Call<int>(N::DOES_ENTITY_EXIST, d.veh)) {
+			CallVoid(N::SET_ENTITY_VELOCITY, d.veh, 0.0f, 0.0f, 0.0f);
+			CallVoid(N::FREEZE_ENTITY_POSITION, d.veh, 1);
+			d.setupHold = true;
+		}
 		DrvOriginUpdate(now);
 		if (d.fixedMap && g_cfg.driveSetVelocity) CallVoid(N::SET_ENTITY_VELOCITY, d.veh, 0.0f, 0.0f, 0.0f);  // waits for BeamNG
 		std::string tp;
@@ -12730,6 +12739,10 @@ namespace
 			d.lastArrival = now;
 			d.state = 2;
 			d.fallGraceT = now + 1.0;  // v2.41: it settles first
+			if (d.setupHold) {  // v2.86.2: let go (unless it stays frozen anyway: DriveSetVelocity=0)
+				if (!d.frozen) CallVoid(N::FREEZE_ENTITY_POSITION, d.veh, 0);
+				d.setupHold = false;
+			}
 			if (!strcmp(d.tpWhy, "start")) {
 				if (g_cfg.driveInput && d.inpHow.find("binds") != std::string::npos)
 					Notify("Drive ON on GTA's ground: your BeamNG controls drive it. %s: pad to GTA and back. %s: stop.", g_cfg.padToggle >= 0 ? kPadName[g_cfg.padToggle] : "-",
