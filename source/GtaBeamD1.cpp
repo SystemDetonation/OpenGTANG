@@ -664,6 +664,7 @@ namespace
 		bool        crashHurt = true;         // CrashHurt: (v2.78) crashes hurt you; Ctrl+F9 switches it in game
 		// v2.85 (OpenGTANG)
 		bool        autoMatch = false;        // AutoMatchCar: F11 swaps the GTA car for the GTA model closest to BeamNG's car in size (a bike for a bike)
+		bool        autoDetach = true;        // AutoDetach: v2.86.4: the BeamNG car comes off the old GTA car when you respawn (after dying or an arrest)
 		std::string autoMatchModels;          // AutoMatchModels: the GTA models it picks from (comma list; empty = the built-in list)
 		int         menuKey = VK_F7;          // MenuKey: the in-game menu
 		bool        seatMovesDrawn = false;   // SeatMoves: what seat adjust moves with PuppetSolid: gta (GTA's car and you; the drawn car stays on its wheels) or beamng (the drawn car; collisions stay on it)
@@ -1110,6 +1111,7 @@ namespace
 			c.crashHurt = GetPrivateProfileIntA(kSec, "CrashHurt", 1, path) != 0;
 			// v2.85 (OpenGTANG)
 			c.autoMatch = GetPrivateProfileIntA(kSec, "AutoMatchCar", 0, path) != 0;
+			c.autoDetach = GetPrivateProfileIntA(kSec, "AutoDetach", 1, path) != 0;  // v2.86.4
 			c.autoMatchModels = NameList(path, "AutoMatchModels", "", false);
 			{
 				char mk[32];
@@ -1124,6 +1126,8 @@ namespace
 			}
 			Log("settings: v2.85: AutoMatchCar %d (models: %s; picked by where you'd sit, remembered per BeamNG vehicle), menu key 0x%02X", int(c.autoMatch),
 				c.autoMatchModels.empty() ? "built-in list" : c.autoMatchModels.c_str(), c.menuKey);
+			Log("settings: v2.86.4: AutoDetach %d%s", int(c.autoDetach),
+				c.autoDetach ? " (the BeamNG car comes off the old GTA car when you respawn after dying or an arrest, or when that car is gone)" : " (off: it stays on until F11)");
 			Log("settings: v2.77: PuppetSolid %d%s (gain %.1f/s level, %.1f/s up/down, %.1f/s turn; snap past %.1f m; a crash = GTA changed its speed > %.1f m/s)", int(c.puppetSolid),
 				c.puppetSolid ? ": GTA's hidden car is solid, moved by its speed; the scripted traffic / people / prop reactions are off" : " (v2.76: the hidden car is a ghost)",
 				c.psGain, c.psGainZ, c.psGainTurn, c.psSnapM, c.psHitMs);
@@ -16258,6 +16262,7 @@ namespace
 		m.push_back(A("Drive mode on / off", MenuDrive, "F10: BeamNG's physics drive the car."));
 		m.push_back(B("Auto-match hidden car", "AutoMatchCar", &c.autoMatch, false, "F11 swaps your GTA car for a GTA model of your BeamNG car's size."));
 		m.push_back(A("Match hidden car now", MenuMatchNow, "Picks again (forgets this car's pick): the GTA vehicle where you'd sit like BeamNG's driver, closest in size."));
+		m.push_back(B("Auto-detach on respawn", "AutoDetach", &c.autoDetach, false, "When you respawn after dying or an arrest, the BeamNG car comes off the old GTA car."));
 		m.push_back(H("Crashes and world"));
 		{
 			MenuItem h = B("Crash damage to you", "CrashHurt", nullptr, false, "Ctrl+F9: crashes hurt you.");
@@ -16939,7 +16944,7 @@ namespace
 	void AutoDetachTick()
 	{
 		RespawnWatch& W = g_respawn;
-		if (!g_tgt.mode) {
+		if (!g_tgt.mode || !g_cfg.autoDetach) {  // (AutoDetach=0, the menu's switch: it stays on until F11, as v2.86.3)
 			W.on = false;
 			return;
 		}
