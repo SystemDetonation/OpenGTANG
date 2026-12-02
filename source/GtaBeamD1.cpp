@@ -16928,16 +16928,55 @@ namespace
 		}
 	}
 
-	// v2.86.4: you died or were arrested (GTA puts you back somewhere else), or the GTA car it's on is gone: drive mode stops and the
-	// BeamNG car comes off that GTA car. It used to stay on the old (sunk, wrecked) car until F11 (the 2.86.2 bug list, #5)
+	// v2.86.4: you respawned after dying or being arrested (GTA put you back somewhere else), or the GTA car it's on is gone: drive mode
+	// stops and the BeamNG car comes off that GTA car. It used to stay on the old (sunk, wrecked) car until F11 (the 2.86.2 bug list, #5).
+	// Nothing is done while you die or are arrested (your words: only on the respawn, to avoid lag): that is only noted, with where it
+	// happened. Alive again more than 30 m from there = the respawn. Alive again near there for 10 s (revived, got away) = no respawn.
+	struct RespawnWatch
+	{
+		bool        on = false;  // you died or are being arrested: waiting for the respawn
+		const char* why = "";
+		double      x = 0, y = 0, aliveT = 0;
+	} g_respawn;
 	void AutoDetachTick()
 	{
-		if (!g_tgt.mode) return;
-		const int   ped = Call<int>(N::PLAYER_PED_ID);
+		RespawnWatch& W = g_respawn;
+		if (!g_tgt.mode) {
+			W.on = false;
+			return;
+		}
+		const int  ped = Call<int>(N::PLAYER_PED_ID);
+		const bool dead = Call<int>(N::IS_PED_DEAD_OR_DYING, ped, 1) != 0;
+		const bool arrest = !dead && Call<int>(N::IS_PLAYER_BEING_ARRESTED, Call<int>(N::PLAYER_ID), 1) != 0;
+		if (dead || arrest) {
+			if (!W.on) {
+				const NVec3 p = Call<NVec3>(N::GET_ENTITY_COORDS, ped, 0);
+				W.on = true;
+				W.why = dead ? "you respawned after dying" : "you respawned after an arrest";
+				W.x = p.x, W.y = p.y;
+				Log("auto-detach (v2.86.4): %s: waiting for the respawn (nothing changes until then)", dead ? "you died" : "you're being arrested");
+			}
+			W.aliveT = 0;
+			return;
+		}
 		const char* why = nullptr;
-		if (!Call<int>(N::DOES_ENTITY_EXIST, g_tgt.veh)) why = "its GTA car is gone";
-		else if (Call<int>(N::IS_PED_DEAD_OR_DYING, ped, 1)) why = "you died";
-		else if (Call<int>(N::IS_PLAYER_BEING_ARRESTED, Call<int>(N::PLAYER_ID), 1)) why = "you were arrested";
+		if (W.on) {
+			const double now = NowSeconds();
+			const NVec3  p = Call<NVec3>(N::GET_ENTITY_COORDS, ped, 0);
+			const double moved = hypot(p.x - W.x, p.y - W.y);
+			if (W.aliveT <= 0) W.aliveT = now;
+			if (moved > 30.0) {
+				why = W.why;
+				W.on = false;
+			} else if (now - W.aliveT > 10.0) {
+				W.on = false;
+				Log("auto-detach (v2.86.4): alive again %.0f m from where it happened for 10 s: no respawn, the BeamNG car stays on", moved);
+				return;
+			} else {
+				return;  // (the respawn may still be coming)
+			}
+		}
+		if (!why && !Call<int>(N::DOES_ENTITY_EXIST, g_tgt.veh)) why = "its GTA car is gone";
 		if (!why) return;
 		if (g_drv.state != 0) DriveStop(why, false);
 		if (!g_tgt.mode) return;
