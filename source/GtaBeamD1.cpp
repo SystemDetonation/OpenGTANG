@@ -116,7 +116,7 @@
 #include "carmodel.h"
 #include "shv.h"
 
-#define D1_VERSION "2.86.2"
+#define D1_VERSION "2.86.3"
 
 namespace
 {
@@ -640,6 +640,9 @@ namespace
 		float       psGainTurn = 8.0f;        // PuppetGainTurn: 1/s, the same for its heading / pitch / roll
 		float       psSnapM = 2.0f;           // PuppetSnapM: put there at once (a teleport) when this far off (level; never for height alone)
 		float       psHitMs = 1.0f;           // PuppetHitMs: a speed change GTA made bigger than this (m/s) is a crash
+		// v2.86.3 CrashTurnFix (0 = exactly v2.86.2): the car keeps turning past BeamNG's newest pose; GTA's hidden car is never told to
+		// stop spinning (a snap keeps BeamNG's spin), a snap for its turn alone turns it without a teleport, its turn may reach 25 rad/s
+		bool        driveTurnOn = true;       // CrashTurnFix
 		// v2.81 (PuppetNoMap=0, PuppetSlowMoFix=0, CrashHurt=1 = exactly v2.77)
 		bool        psNoMap = false;          // PuppetNoMap: the hidden car ignores GTA's map (walls, kerbs, ground) and BeamNG's solid posts: BeamNG alone hits them
 		float       bikeLeanSteer = 1.0f;     // BikeLeanSteer: (v2.84) GTA's front-wheel steer at BikeLeanFullDeg of BeamNG's lean (GTA poses its rider from it); 0 off, < 0 the other way
@@ -1084,6 +1087,7 @@ namespace
 			c.psGainTurn = std::clamp(IniFloat(path, "PuppetGainTurn", 8.0f), 0.5f, 40.0f);
 			c.psSnapM = std::clamp(IniFloat(path, "PuppetSnapM", 2.0f), 0.5f, 20.0f);
 			c.psHitMs = std::clamp(IniFloat(path, "PuppetHitMs", 1.0f), 0.2f, 20.0f);
+			c.driveTurnOn = GetPrivateProfileIntA(kSec, "CrashTurnFix", 1, path) != 0;  // v2.86.3
 			c.psNoMap = GetPrivateProfileIntA(kSec, "PuppetNoMap", 0, path) != 0;  // v2.81
 			c.bikeLeanSteer = std::clamp(IniFloat(path, "BikeLeanSteer", 1.0f), -1.0f, 1.0f);           // v2.84
 			c.bikeLeanFullDeg = std::clamp(IniFloat(path, "BikeLeanFullDeg", 40.0f), 5.0f, 80.0f);      // v2.84
@@ -1117,6 +1121,9 @@ namespace
 			Log("settings: v2.77: PuppetSolid %d%s (gain %.1f/s level, %.1f/s up/down, %.1f/s turn; snap past %.1f m; a crash = GTA changed its speed > %.1f m/s)", int(c.puppetSolid),
 				c.puppetSolid ? ": GTA's hidden car is solid, moved by its speed; the scripted traffic / people / prop reactions are off" : " (v2.76: the hidden car is a ghost)",
 				c.psGain, c.psGainZ, c.psGainTurn, c.psSnapM, c.psHitMs);
+			Log("settings: v2.86.3: CrashTurnFix %d%s", int(c.driveTurnOn),
+				c.driveTurnOn ? " (the car keeps turning past BeamNG's newest pose; GTA's hidden car keeps BeamNG's spin through a snap; a turn-only snap doesn't teleport)"
+				              : " (exactly v2.86.2)");
 			Log("settings: v2.81: PuppetNoMap %d%s; PuppetSlowMoFix %d; CrashHurt %d (crashes %s you; Ctrl+F9 switches it)", int(c.psNoMap),
 				c.psNoMap ? (c.puppetSolid ? " (the hidden car ignores GTA's map and BeamNG's solid posts: BeamNG alone hits walls, kerbs and posts)" : " (does nothing: needs PuppetSolid=1)")
 				          : " (v2.77: GTA's map stops the hidden car too)",
@@ -3914,9 +3921,52 @@ namespace
 		if (d.poses.size() > 96) d.poses.erase(d.poses.begin(), d.poses.end() - 96);  // ~1.5 s of poses
 	}
 
+	// v2.86.3: how fast BeamNG's car turns (rad/s, BeamNG world) from two of its poses: the rotation from a's axes to b's over their
+	// time apart. false when they are too close in time to tell.
+	bool DrvTurnRate(const DrvPose& a, const DrvPose& b, double w[3])
+	{
+		const double h = b.st - a.st;
+		if (h < 0.002) return false;
+		double ra[3], rb[3];
+		Cross3(a.f, a.u, ra);
+		Cross3(b.f, b.u, rb);
+		const double* A[3] = { ra, a.f, a.u };
+		const double* B[3] = { rb, b.f, b.u };
+		double M[3][3];  // B A^T (the rotation that takes a's axes to b's)
+		for (int i = 0; i < 3; ++i)
+			for (int j = 0; j < 3; ++j) M[i][j] = B[0][i] * A[0][j] + B[1][i] * A[1][j] + B[2][i] * A[2][j];
+		const double ang = acos(std::clamp((M[0][0] + M[1][1] + M[2][2] - 1.0) * 0.5, -1.0, 1.0));
+		const double v[3] = { M[2][1] - M[1][2], M[0][2] - M[2][0], M[1][0] - M[0][1] };  // 2 sin(ang) x the axis
+		const double s = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+		if (s < 1e-9) {
+			w[0] = w[1] = w[2] = 0;  // (no turn; a half turn between two poses can't be told apart and counts as none)
+			return true;
+		}
+		for (int k = 0; k < 3; ++k) w[k] = v[k] / s * ang / h;
+		const double wl = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+		if (wl > 40.0)
+			for (int k = 0; k < 3; ++k) w[k] *= 40.0 / wl;  // (a glitch, not a car: 40 rad/s is over 6 turns a second)
+		return true;
+	}
+
+	// v2.86.3: x turned by the rotation vector rv (axis x angle, rad), Rodrigues
+	void DrvTurnVec(double x[3], const double rv[3])
+	{
+		const double a = sqrt(rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]);
+		if (a < 1e-12) return;
+		const double k[3] = { rv[0] / a, rv[1] / a, rv[2] / a };
+		double       kx[3];
+		Cross3(k, x, kx);
+		const double kd = Dot3(k, x), c = cos(a), s = sin(a);
+		for (int i = 0; i < 3; ++i) x[i] = x[i] * c + kx[i] * s + k[i] * kd * (1.0 - c);
+	}
+
 	// BeamNG's pose at BeamNG time t: between the two poses around it (cubic with the speeds), a little
 	// past the newest (moved on with its speed, at most 0.1 s), or the oldest.
 	// kind: 0 between, 1 past the newest, 2 held (too far past), 3 before the oldest
+	// v2.86.3: past the newest it also keeps TURNING at its last turn rate (it used to keep its last turn: your 2.86.2 drive, 11% of
+	// GTA's frames and up to 34% drew the car past the newest pose, so in a spin or a crash it stopped turning and GTA's hidden car was
+	// told not to turn: it fell up to 178 deg behind and was teleported 11 times)
 	bool DrvSample(double t, DrvPose& out, int& kind)
 	{
 		const std::vector<DrvPose>& P = g_drv.poses;
@@ -3931,6 +3981,18 @@ namespace
 			const double dt = std::min(t - P.back().st, 0.1);
 			for (int k = 0; k < 3; ++k) out.P[k] += out.v[k] * dt;
 			kind = t - P.back().st > 0.1 ? 2 : 1;
+			// the turn rate over the last ~10 ms of poses (one pair 3 ms apart is noisy)
+			if (g_cfg.driveTurnOn && dt > 0 && P.size() >= 2) {
+				size_t i = P.size() - 2;
+				while (i > 0 && P.back().st - P[i].st < 0.010 && P.size() - i < 8) --i;
+				double w[3];
+				if (P.back().st - P[i].st <= 0.15 && DrvTurnRate(P[i], P.back(), w)) {
+					const double rv[3] = { w[0] * dt, w[1] * dt, w[2] * dt };
+					DrvTurnVec(out.f, rv);
+					DrvTurnVec(out.u, rv);
+					Orthonormal(out.f, out.u);
+				}
+			}
 			return true;
 		}
 		size_t i = P.size() - 1;
@@ -12830,6 +12892,8 @@ namespace
 		double   logT = 0;
 		double   dSum = 0, dMax = 0, hMax = 0, zMax = 0, aMax = 0;
 		uint32_t dN = 0, snaps = 0, setTicks = 0, holdTicks = 0, holds = 0;
+		uint32_t turnSnaps = 0, wCapped = 0;  // v2.86.3 (10 s): snaps for its turn alone (no teleport); ticks its turn was capped
+		double   wMax = 0, wffMax = 0;        // v2.86.3 (10 s): the most turn set (rad/s), the most of it that was BeamNG's own
 		uint32_t hitCar = 0, hitPed = 0, hitProp = 0, hitMap = 0, sent = 0;
 		double   mapDvMax = 0, sentSum = 0;
 		uint32_t touchCar = 0, touchPed = 0, touchProp = 0;
@@ -13845,6 +13909,28 @@ namespace
 		}
 		memcpy(S.vRead, Vr, sizeof(S.vRead));
 		memcpy(S.Mprev, Mc, sizeof(S.Mprev));
+		// BeamNG's own turn over GTA's coming step (the drawn pose now -> where that step ends), rad/s, GTA world
+		double wff[3] = { 0, 0, 0 };
+		if (ft > 0.0005) {
+			double tv[3];
+			PsRotVec(Me, Mt, tv);
+			for (int k = 0; k < 3; ++k) wff[k] = tv[k] / ft;
+		}
+		// v2.86.3 CrashTurnFix (cars; a bike's turn stays v2.86.2's): off by its turn alone (close enough in place), it is turned onto
+		// BeamNG's car where it is, no teleport, and keeps BeamNG's spin. Your 2.86.2 drive: 11 snaps, nearly all for the turn (45-178 deg
+		// off) in spins and crashes; each set its spin to 0, so in a spin it fell behind again at once (the snaps came in pairs)
+		const bool turnFix = g_cfg.driveTurnOn && !d.bike;
+		bool       turnSnapped = false;
+		if (turnFix && !hold && eh <= g_cfg.psSnapM && ang > 60.0 * kDeg) {
+			++S.snaps;
+			++S.turnSnaps;
+			if (S.snapLogs++ < 30)
+				Log("PuppetSolid (v2.86.3): snap %u (turn only): the hidden car was turned %.0f deg off BeamNG's car (%.2f m off, level %.2f), at %.0f km/h, BeamNG's car turning "
+				    "%.1f rad/s: turned onto it where it is (no teleport), BeamNG's spin kept", S.snaps, ang / kDeg, el, eh, PsLen(Vr) * 3.6, PsLen(wff));
+			DrvSetRot(veh, R, F, U);
+			rv[0] = rv[1] = rv[2] = 0;  // (it's on BeamNG's turn now: only BeamNG's spin is set below)
+			turnSnapped = true;
+		}
 		if (hold) {
 			// GTA's crash plays out: its own physics move the car (no speed set) until BeamNG's answer reaches the drawn poses
 			// (v2.81 PuppetNoMap: no gravity, no ground under it: its height still follows BeamNG's car, or a crash's kick up floats it)
@@ -13853,7 +13939,7 @@ namespace
 			S.haveSet = true;
 			S.lastHold = true;
 			S.wOk = false;
-		} else if (eh > g_cfg.psSnapM || ang > 60.0 * kDeg) {  // (not on height alone: under GTA's ground it would fall through the world)
+		} else if (eh > g_cfg.psSnapM || (!turnFix && ang > 60.0 * kDeg)) {  // (not on height alone: under GTA's ground it would fall through the world)
 			++S.snaps;
 			if (S.snapLogs++ < 30)
 				Log("PuppetSolid: snap %u: the hidden car was %.2f m off BeamNG's car (level %.2f, up/down %+.2f), turned %.0f deg off, at %.0f km/h: put there (a teleport)", S.snaps,
@@ -13872,7 +13958,14 @@ namespace
 					    "car for 1 s and until the two are apart (pass %u this session)", h.e, eh, (now - h.t0) * 1000, S.passes);
 			}
 			DrvSetPuppet(O, R, F, U, V);  // (v2.76's way, once: place, turn, speed)
-			CallVoid(N::SET_ENTITY_ANGULAR_VELOCITY, veh, 0.0f, 0.0f, 0.0f);
+			if (turnFix) {
+				// v2.86.3: BeamNG's spin, not none (in the car's frame if that's what the native turned out to take: its new axes are R F U)
+				double raw[3] = { wff[0], wff[1], wff[2] };
+				if (S.angFrame == 1) raw[0] = Dot3(R, wff), raw[1] = Dot3(F, wff), raw[2] = Dot3(U, wff);
+				CallVoid(N::SET_ENTITY_ANGULAR_VELOCITY, veh, float(raw[0]), float(raw[1]), float(raw[2]));
+			} else {
+				CallVoid(N::SET_ENTITY_ANGULAR_VELOCITY, veh, 0.0f, 0.0f, 0.0f);
+			}
 			S.ease[0] = S.ease[1] = S.ease[2] = 0;
 			memcpy(S.vSet, V, sizeof(S.vSet));
 			S.haveSet = true;
@@ -13880,12 +13973,6 @@ namespace
 			S.wOk = false;
 		} else {
 			// its speed: BeamNG's (at GTA's origin: + the turn x the offset) + the pull onto BeamNG's car
-			double wff[3] = { 0, 0, 0 };
-			if (ft > 0.0005) {
-				double tv[3];
-				PsRotVec(Me, Mt, tv);
-				for (int k = 0; k < 3; ++k) wff[k] = tv[k] / ft;
-			}
 			double w[3];
 			for (int k = 0; k < 3; ++k) w[k] = wff[k] + g_cfg.psGainTurn * rv[k];
 			if (d.bike) {
@@ -13896,9 +13983,14 @@ namespace
 				const double along = w[0] * fc[0] + w[1] * fc[1] + w[2] * fc[2];
 				for (int k = 0; k < 3; ++k) w[k] -= along * fc[k];
 			}
-			const double wl = PsLen(w);
-			if (wl > 12.0)
-				for (double& x : w) x *= 12.0 / wl;
+			// v2.86.3: up to 25 rad/s (v2.86.2: 12; a car spinning out after a big crash turns faster than that)
+			const double wl = PsLen(w), wCap = turnFix ? 25.0 : 12.0;
+			S.wMax = std::max(S.wMax, wl);
+			S.wffMax = std::max(S.wffMax, PsLen(wff));
+			if (wl > wCap) {
+				for (double& x : w) x *= wCap / wl;
+				++S.wCapped;
+			}
 			const double off[3] = { E[0] - O[0], E[1] - O[1], E[2] - O[2] };
 			double       wxo[3];
 			Cross3(wff, off, wxo);
@@ -13917,14 +14009,17 @@ namespace
 			}
 			CallVoid(N::SET_ENTITY_VELOCITY, veh, float(vs[0]), float(vs[1]), float(vs[2]));
 			double raw[3] = { w[0], w[1], w[2] };
-			if (S.angFrame == 1)
-				for (int k = 0; k < 3; ++k) raw[k] = Mc[0][k] * w[0] + Mc[1][k] * w[1] + Mc[2][k] * w[2];  // (world -> the car's frame)
+			if (S.angFrame == 1) {
+				if (turnSnapped) raw[0] = Dot3(R, w), raw[1] = Dot3(F, w), raw[2] = Dot3(U, w);  // (v2.86.3: just turned: its axes are R F U now)
+				else
+					for (int k = 0; k < 3; ++k) raw[k] = Mc[0][k] * w[0] + Mc[1][k] * w[1] + Mc[2][k] * w[2];  // (world -> the car's frame)
+			}
 			CallVoid(N::SET_ENTITY_ANGULAR_VELOCITY, veh, float(raw[0]), float(raw[1]), float(raw[2]));
 			memcpy(S.vSet, vs, sizeof(S.vSet));
 			memcpy(S.wRaw, raw, sizeof(S.wRaw));
 			S.haveSet = true;
 			S.lastHold = false;
-			S.wOk = !d.bike;  // v2.84: (a bike's turn is set outright: its spin can't tell SET_ENTITY_ANGULAR_VELOCITY's frame)
+			S.wOk = !d.bike && !turnSnapped;  // v2.84: (a bike's turn is set outright: its spin can't tell SET_ENTITY_ANGULAR_VELOCITY's frame)
 			++S.setTicks;
 		}
 		// for DrvDrawCheck (DriveDrawPose=set draws BeamNG's pose) and F10 off
@@ -13949,6 +14044,10 @@ namespace
 			    "%u slow-motion ticks scaled", S.noMap ? "ON" : "off", S.noMapTicks, S.inAir, S.postsOff.size(), S.contactsGta, S.contactsBeam, S.slowTicks);
 			Log("PuppetSolid (v2.82): PuppetPassCar %s: this session %u teleports passed through the car just hit; GTA cars crashed into: %u still there 2.5 s later, %u gone, "
 			    "%zu being followed", g_cfg.psPassCar ? "ON" : "off (v2.81)", S.passes, S.hitStay, S.hitGone, S.hits.size());
+			Log("PuppetSolid (v2.86.3): 10 s: CrashTurnFix %s: %u of the %u snaps were for its turn alone (no teleport); turn set up to %.1f rad/s (BeamNG's own up to %.1f), capped "
+			    "%u ticks", g_cfg.driveTurnOn ? "ON" : "off", S.turnSnaps, S.snaps, S.wMax, S.wffMax, S.wCapped);
+			S.turnSnaps = S.wCapped = 0;
+			S.wMax = S.wffMax = 0;
 			S.noMapTicks = S.inAir = S.slowTicks = S.contactsGta = S.contactsBeam = 0;
 			S.postsOff.clear();
 			S.logT = now;
