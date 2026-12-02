@@ -77,7 +77,7 @@
 --   gtaBridge.soundSession(false) -- v2.4: switch the sound "session" mode off (the GTA plugin's BeamNGSoundWake=session sets it)
 
 local M = {}
-M.version = '2.86.2'
+M.version = '2.86.3'
 local logTag = 'gtaBridge'
 
 -- ---------------------------------------------------------------- config
@@ -6133,6 +6133,7 @@ handlers.twa = function(m)
     T.park(e)
     return
   end
+  if e.gid ~= m.id then e.cutLogs = 0 end   -- v2.86.3: a new GTA pole / car: its tie cuts logged again (M.tieCut)
   e.state, e.gid, e.tA, e.vel, e.velDone, e.frames, e.dmax = 'live', m.id, now(), v, false, 0, 0
   e.rest = nil   -- (taken again 3 frames after the teleport: its shape here, repaired, upright)
   e.pk = tonumber(m.pk) == 1
@@ -6236,12 +6237,21 @@ handlers.twc = function(m)
   e.cut = true
   pcall(function() e.veh:queueLuaCommand(world.tw.CUT) end)
 end
+-- v2.86.3: at most 2 lines per pole: the first cut, and the first time a put-back cuts them again (a put-back repairs the ties, so
+-- they are cut after every one: your 2.86 log had 19 lines for one pole). Counted again when the box goes to a new pole.
 function M.tieCut(vid, n, tot)
   local T = world.tw
   for _, e in pairs(T.pool) do
     if e.vid == vid then
       T.cuts = (T.cuts or 0) + 1
-      if T.cuts <= 40 then logI(string.format('pole boxes (v2.85): box %d: its ties were cut (%d of %d ground beams broken now)', e.k, n, tot)) end
+      e.cutLogs = (e.cutLogs or 0) + 1
+      if T.cuts <= 400 then
+        if e.cutLogs == 1 then
+          logI(string.format('pole boxes (v2.85): box %d: its ties were cut (%d of %d ground beams broken now)', e.k, n, tot))
+        elseif e.cutLogs == 2 then
+          logI(string.format('pole boxes (v2.86.3): box %d: its ties were cut again after a put-back (%d of %d broken); cut after every put-back from here, not logged', e.k, n, tot))
+        end
+      end
     end
   end
 end

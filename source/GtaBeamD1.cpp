@@ -4642,6 +4642,8 @@ namespace
 		// 2.53 took them out at once: a hole the car could reach first), and when each spot was swapped last
 		std::unordered_map<int64_t, double> stale, swapT;
 		uint32_t swapHeld = 0, staleGone = 0, swapKept = 0, whyLogs = 0;  // swapKept: v2.74; whyLogs: v2.75
+		double   whyLogT = -10;  // v2.86.3: the last "to swap" line (at most 2 a second: your 2.86.2 log had 60 in under a second)
+		uint32_t whySkipped = 0; // v2.86.3: "to swap" lines not logged since the last one
 		int      pitPts = 0, spikePts = 0;  // (v2.55: points lifted out of pits, lowered from spikes)
 		std::vector<std::pair<double, double>> spdHist;  // v2.54: (time, speed) over the last 0.3 s: hard hits are logged
 		double   hitLogT = 0;
@@ -7992,13 +7994,21 @@ namespace
 					if (wrong) bad.push_back({ costOf(kv.first), kv.first });
 					// v2.75: your v2.74 hills and bridge: tiles 10 cm off the car's level were still swapped (v2.74's edge exemption didn't
 					// engage): why, per tile, so the next fix is measured, not guessed
-					if (wrong && w.whyLogs < 60) {
+					// v2.86.3: at most 2 lines a second (the same tiles came up 60 times in under a second), 600 a session; the next line
+					// says how many weren't logged in between
+					if (wrong && w.whyLogs < 600 && t0 - w.whyLogT >= 0.5) {
 						++w.whyLogs;
+						w.whyLogT = t0;
 						int          ecnt = 0;
 						const double ed = from && from->state == 2 ? EdgeDiff(t, *from, ecnt) : -1.0;
+						char         more[64] = "";
+						if (w.whySkipped) snprintf(more, sizeof(more), " (%u more since the last line, not logged)", w.whySkipped);
 						Log("ground (v2.75): tile %d,%d to swap: its level %.2f m, expected %.2f m (%.2f off); measured for a level %.2f m off; %d of %d points empty; the tile "
-						    "towards the car: %s; their edges: %d points, %.2f m apart (kept only with 3+ points under 0.50 m)",
-							t.i, t.j, t.lv, E, fabs(t.lv - E), off, VoidCount(t), t.n * t.n, !from ? "none" : from->state != 2 ? "not finished" : "finished", ecnt, ed);
+						    "towards the car: %s; their edges: %d points, %.2f m apart (kept only with 3+ points under 0.50 m)%s",
+							t.i, t.j, t.lv, E, fabs(t.lv - E), off, VoidCount(t), t.n * t.n, !from ? "none" : from->state != 2 ? "not finished" : "finished", ecnt, ed, more);
+						w.whySkipped = 0;
+					} else if (wrong) {
+						++w.whySkipped;
 					}
 				}
 				std::sort(bad.begin(), bad.end());
