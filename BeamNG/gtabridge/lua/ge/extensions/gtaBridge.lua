@@ -6133,7 +6133,9 @@ handlers.twa = function(m)
     T.park(e)
     return
   end
-  if e.gid ~= m.id then e.cutLogs = 0 end   -- v2.86.3: a new GTA pole / car: its tie cuts logged again (M.tieCut)
+  -- v2.86.3: a new GTA pole / car: its tie cuts logged again (M.tieCut). v2.86.4: compared with cutGid, which parking the box
+  -- doesn't clear (e.gid is cleared, so every put-back counted as a new pole: 3 lines per pole in your 2.86.3 log, not 2)
+  if e.cutGid ~= m.id then e.cutLogs, e.cutGid = 0, m.id end
   e.state, e.gid, e.tA, e.vel, e.velDone, e.frames, e.dmax = 'live', m.id, now(), v, false, 0, 0
   e.rest = nil   -- (taken again 3 frames after the teleport: its shape here, repaired, upright)
   e.pk = tonumber(m.pk) == 1

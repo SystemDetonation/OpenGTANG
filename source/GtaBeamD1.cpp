@@ -653,6 +653,7 @@ namespace
 		float       bikeLeanFullDeg = 40.0f;  // BikeLeanFullDeg: (v2.84) the lean that gives BikeLeanSteer in full
 		float       bikeLeanFeedback = 1.5f;  // BikeLeanFeedback: (v2.84) extra steer from the gap between GTA's lean and BeamNG's
 		int         bikeThrowBy = 1;          // BikeThrowBy: (v2.86.1) 1: BeamNG's bike decides when you're thrown off; 0: GTA's hidden bike does (as v2.86)
+		bool        bikeKnocksProps = true;   // BikeKnocksProps: (v2.86.4) a bike knocks small props over instead of being stopped by them
 		float       bikeThrowLeanDeg = 70.0f; // BikeThrowLeanDeg: (v2.86.1) BeamNG's bike leaned past this (fallen over): you're thrown off
 		float       bikeThrowKmh = 30.0f;     // BikeThrowKmh: (v2.86.1) BeamNG's bike lost this much speed within 0.1 s: you're thrown off (0: never by speed)
 		int         trafficProxies = 0;       // TrafficProxies: (v2.83) boxes in BeamNG that take a GTA car's place for a crash while PuppetSolid is on (0: v2.82)
@@ -1100,6 +1101,7 @@ namespace
 			c.bikeLeanFullDeg = std::clamp(IniFloat(path, "BikeLeanFullDeg", 40.0f), 5.0f, 80.0f);      // v2.84
 			c.bikeLeanFeedback = std::clamp(IniFloat(path, "BikeLeanFeedback", 1.5f), 0.0f, 5.0f);      // v2.84
 			c.bikeThrowBy = GetPrivateProfileIntA(kSec, "BikeThrowBy", 1, path) != 0 ? 1 : 0;             // v2.86.1
+			c.bikeKnocksProps = GetPrivateProfileIntA(kSec, "BikeKnocksProps", 1, path) != 0;           // v2.86.4
 			c.bikeThrowLeanDeg = std::clamp(IniFloat(path, "BikeThrowLeanDeg", 70.0f), 30.0f, 120.0f);  // v2.86.1
 			c.bikeThrowKmh = std::clamp(IniFloat(path, "BikeThrowKmh", 30.0f), 0.0f, 200.0f);          // v2.86.1
 			c.psSlowFix = GetPrivateProfileIntA(kSec, "PuppetSlowMoFix", 0, path) != 0;
@@ -11089,7 +11091,7 @@ namespace
 	}
 	void TrafficWatch(TrafficState& T, int e, const char* what, double vn)
 	{
-		if (T.watchLogs >= 40 || T.watch.size() >= 8) return;
+		if (T.watchLogs >= 200 || T.watch.size() >= 8) return;  // (v2.86.4: 200 a session, was 40: used up by 288 s of driving)
 		const NVec3 p = Call<NVec3>(N::GET_ENTITY_COORDS, e, 0);
 		T.watch.push_back({ e, what, NowSeconds(), vn, { p.x, p.y, p.z }, 0 });
 	}
@@ -13082,6 +13084,10 @@ namespace
 			Log("bike (v2.86.1): BikeThrowBy 1: GTA can't knock you off its bike; BeamNG's bike throws you off when it leans past %.0f deg for 0.15 s%s", g_cfg.bikeThrowLeanDeg,
 				g_cfg.bikeThrowKmh > 0 ? (" or loses " + std::to_string(int(g_cfg.bikeThrowKmh)) + " km/h within 0.1 s").c_str() : "");
 		}
+		if (d.bike) {
+			Log("bike (v2.86.4): BikeKnocksProps %d%s", int(g_cfg.bikeKnocksProps),
+				g_cfg.bikeKnocksProps ? ": small props (bins, cones, signs) are knocked over, sturdy ones still stop the bike" : " (as 2.86.3: GTA's props stop the bike)");
+		}
 		if (d.bike && g_cfg.psNoMap)
 			Log("PuppetNoMap (v2.84): off for this bike: it keeps GTA's ground and gravity, so GTA doesn't take it as in the air (the rider's bail-out flail)");
 		if (S.noMap) {
@@ -13432,6 +13438,76 @@ namespace
 		for (const PoleBox& b : g_pole.box)
 			if (b.state == 2 && b.ent == e) return true;
 		return false;
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// v2.86.4 BikeKnocksProps: your test, a BeamNG bike at 66 km/h into two breakable props: GTA's props stopped the hidden bike
+	// (a 250 kg bike against GTA's prop physics: 66.6 km/h lost), that went to BeamNG as a 66.8 km/h hit and BeamNG's bike fell over
+	// (you were thrown off). Cars knock the same props over. Your choice: small props only. So on a bike, a small prop (a soft one:
+	// bins, cones, boxes; or a breakable one at most 1.2 m wide and 3.5 m tall: signs) doesn't collide with the hidden bike when it is
+	// about to meet it, is knocked over the plugin's way (PropKnock: a copy that falls) when it does, and BeamNG's bike gets a small
+	// bump (its "bump" from the props json, else 10% of the closing speed, at most 5.4 km/h). Sturdy ones (solid ones: bollards,
+	// containers; hydrants; lamp posts and traffic lights, which have pole boxes; wider breakables: fences, bus stops) still stop it.
+	// ---------------------------------------------------------------------------------------
+	struct BikePropState
+	{
+		std::map<int, double> pass;   // prop (or its falling copy) -> no collision with the hidden bike until then
+		std::set<int>         done;   // knocked this drive
+		uint32_t              knocks = 0, logs = 0;
+	} g_bikeProps;
+	bool BikeSmallProp(int e, const PropLive& L, const PropModel& m)
+	{
+		if (L.broken || L.isCopy || PoleHas(e)) return false;
+		if (m.kind == kPropSoft) return true;
+		if (m.kind != kPropBreak || m.fx == "water") return false;  // (hydrants stay sturdy)
+		return std::max(L.he[0], L.he[1]) <= 0.6 && L.he[2] * 2.0 <= 3.5;
+	}
+	void BikePropsTick(int veh, const double P[3], const double V[3], double now)
+	{
+		BikePropState& B = g_bikeProps;
+		for (auto it = B.pass.begin(); it != B.pass.end();) {
+			if (now > it->second || !Call<int>(N::DOES_ENTITY_EXIST, it->first)) it = B.pass.erase(it);
+			else {
+				PsPass(veh, it->first);
+				++it;
+			}
+		}
+		if (!g_cfg.bikeKnocksProps) return;
+		if (B.done.size() > 400) B.done.clear();  // (handles of props long gone)
+		const double sp = hypot(V[0], V[1]);
+		const double hl = std::max(0.6, double(g_tgt.dmax.y - g_tgt.dmin.y) * 0.5);  // the bike's half length
+		for (auto& kv : g_props.live) {
+			const int  e = kv.first;
+			PropLive&  L = kv.second;
+			auto       mi = g_props.models.find(L.model);
+			if (mi == g_props.models.end() || B.done.count(e)) continue;
+			const PropModel& m = mi->second;
+			const double     dx = L.c[0] - P[0], dy = L.c[1] - P[1], dist = hypot(dx, dy), r = std::max(L.he[0], L.he[1]);
+			// near enough to meet it within 0.15 s (+0.6 m): GTA mustn't stop the bike on it
+			if (dist > hl + r + 0.6 + sp * 0.15 || fabs(L.c[2] - P[2]) > L.he[2] + 1.5) continue;
+			if (!BikeSmallProp(e, L, m) || !Call<int>(N::DOES_ENTITY_EXIST, e)) continue;
+			PsPass(veh, e);
+			B.pass[e] = std::max(B.pass[e], now + 0.3);
+			const double n[2] = { dist > 1e-3 ? dx / dist : 1.0, dist > 1e-3 ? dy / dist : 0.0 };
+			const double vn = V[0] * n[0] + V[1] * n[1];  // (its closing speed: the prop stands)
+			if (dist > hl + r + 0.15 || vn < 1.0) continue;
+			// it meets it: knocked over the plugin's way, a small bump for BeamNG's bike
+			B.done.insert(e);
+			++B.knocks;
+			L.broken = true;
+			L.brokenT = now;
+			memcpy(L.brokenC, L.c, sizeof(L.brokenC));
+			PropKnock(L, m, V);
+			if (L.copy) B.pass[L.copy] = now + 1.5;  // (its falling copy doesn't hit the bike either)
+			B.pass[e] = now + 1.5;
+			const double share = std::clamp(m.bump >= 0 ? 0.1 * m.bump / 0.6 : 0.1, 0.0, 0.2);
+			const double dvl = std::min(vn * share, 1.5);
+			const double dvB[3] = { -n[0] * dvl, -n[1] * dvl, 0.0 };
+			if (dvl > 0.05) PsSendTc(dvB, n, 0.0, m.kind == kPropSoft ? "a small prop (bike)" : "a sign (bike)");
+			if (B.logs++ < 60)
+				Log("bike (v2.86.4): knocked over GTA's %s prop %d (0x%08X, %.1f x %.1f x %.1f m) at %.0f km/h: it doesn't stop the bike; BeamNG's bike bumped %.1f km/h",
+					m.kind == kPropSoft ? "small" : "breakable", e, L.model, L.he[0] * 2, L.he[1] * 2, L.he[2] * 2, vn * 3.6, dvl * 3.6);
+		}
 	}
 	bool PolesWaiting()
 	{
@@ -13831,6 +13907,7 @@ namespace
 		// v2.83 TrafficProxies: a GTA car that has a box in BeamNG: BeamNG resolves that contact, the hidden car doesn't collide with it
 		for (const auto& tw : T.twins)
 			if (tw.state == 2 && tw.ent && Call<int>(N::DOES_ENTITY_EXIST, tw.ent)) PsPass(veh, tw.ent);
+		if (d.bike) BikePropsTick(veh, P, V, now);  // v2.86.4: a bike knocks small props over (they don't stop it)
 		// v2.82 PuppetPassCar: the car it was teleported into: no collision with it for 1 s and until the two are apart
 		for (PuppetSolidState::Hit& h : S.hits) {
 			if (!h.pass || !Call<int>(N::DOES_ENTITY_EXIST, h.e)) continue;
@@ -16296,6 +16373,7 @@ namespace
 		m.push_back(F("Lean steer", "BikeLeanSteer", &c.bikeLeanSteer, -1.0f, 1.0f, 0.1f, false, "How GTA leans its bike and rider to BeamNG's lean. 0 off, -1 the other way."));
 		m.push_back(F("Full lean (deg)", "BikeLeanFullDeg", &c.bikeLeanFullDeg, 5.0f, 80.0f, 5.0f, false, "The BeamNG lean that gives the full lean steer."));
 		m.push_back(F("Lean feedback", "BikeLeanFeedback", &c.bikeLeanFeedback, 0.0f, 5.0f, 0.25f, false, "Extra steer from the gap between GTA's lean and BeamNG's."));
+		m.push_back(B("Knock small props over", "BikeKnocksProps", &c.bikeKnocksProps, false, "Bins, cones and signs go over when your bike hits them; sturdy props still stop it."));
 		m.push_back(H("Other"));
 		m.push_back(A("Reload ini and json", ReloadAll, "Ctrl+F11: reads GtaBeamD1.ini and the json files again."));
 		m.push_back(A("Close", MenuClose, "Backspace or F7 closes the menu too."));
