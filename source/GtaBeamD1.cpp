@@ -12847,7 +12847,9 @@ namespace
 		if (!d.tpSent && !fell && TwinsLoading(g_traffic)) {
 			g_twLoadT = now;
 			static double twNoteT = 0;
-			if (now - twNoteT > 30.0) {
+			// v2.86.4: only when they really load: every F10 asks for them again and BeamNG answers in about 0.5 s when it still has
+			// them (your 2.86.3 drives: this showed on 15 of 15 F10s)
+			if (now - twNoteT > 30.0 && now - g_traffic.twAskT > 1.5) {
 				twNoteT = now;
 				Notify("Drive: BeamNG is loading the traffic twins (first F10 only, about 20 s)...");
 			}
