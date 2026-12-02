@@ -25,6 +25,12 @@ All of that is Treto420's work. OpenGTANG adds motorcycles, an in-game menu, a o
 - [Credits and licences](#credits-and-licences)
 
 ## What OpenGTANG adds
+New in **2.86.3** (fixes):
+- **Crashes, flips and spins are smooth.** The car keeps turning between BeamNG's updates instead of pausing its turn, and while BeamNG's car spins fast GTA's hidden car takes BeamNG's rotation every frame (the turn lock). Your GTA car no longer lags behind or teleports in a big crash or roll. Measured on the same kind of drive: hidden-car teleports 2 → 0, and the car is drawn 18 ms behind BeamNG on average (was 29).
+- **Less log clutter.** Ground "to swap" lines at most twice a second, pole "ties were cut" at most twice per pole. The contact line names the crash box you hit, and dents say what made them (bullet, wreck or crash).
+- New settings: `CrashTurnFix=1`, `CrashTurnLockRad=3`, `CrashTurnLockDeg=20` (see [Settings](#settings)).
+- The BeamNG mod changed: copy `gtabridge` over the old one and restart BeamNG.
+
 New in **2.86.2** (fixes):
 - **F10 no longer drops your car through the ground.** BeamNG puts its car on the streamed GTA ground and checks it is standing before the car is streamed into GTA. If it falls through (the ground's collision wasn't ready yet), it is put back and checked again. GTA's car is held where it is while this happens (about half a second).
 - **Bikes: coming off doesn't stop the bike dead.** When you're thrown off or jump off, BeamNG's physics keep the bike going (sliding, rolling on, tipping over) and GTA's bike follows it. Once it comes to rest GTA lets you lift it, and getting back on puts it upright and repaired under you, as before.
@@ -63,11 +69,11 @@ New in **2.85**:
 - A PC that can run both games at once. 8 GB of video memory or more is recommended; video memory is what runs out first.
 
 ## Download
-Get **`OpenGTANG_v2.86.2.zip`** from **[Releases](https://github.com/SystemDetonation/OpenGTANG/releases/latest)**. Don't use the green **Code** button: that's the source code. Unzip it anywhere.
+Get **`OpenGTANG_v2.86.3.zip`** from **[Releases](https://github.com/SystemDetonation/OpenGTANG/releases/latest)**. Don't use the green **Code** button: that's the source code. Unzip it anywhere.
 
 Inside:
 ```
-OpenGTANG_v2.86.2\
+OpenGTANG_v2.86.3\
   GTA\        -> goes into your GTA V folder
   BeamNG\     -> the gtabridge folder goes into BeamNG's mods folder
   INSTALL.txt, README.md, ORIGINAL_README.md, LICENSE, licences\
@@ -118,7 +124,7 @@ The classic keys still work: **Shift+F11** gets the car, **F11** puts it on the 
 **From an older OpenGTANG**, or **from Treto420's GTA x Beam (2.77 to 2.85)**:
 1. Back up your `GtaBeamD1.ini` if you changed settings.
 2. Copy the zip's `GTA` files into the GTA V folder and say yes to replacing. GTA x Beam's single `GtaBeamD1.asi` is replaced by the OpenGTANG loader, and `GtaBeamD1_core.dll` is new.
-3. Copy `BeamNG\gtabridge` over the old one in `mods\unpacked` and say yes to replacing. Restart BeamNG: the BeamNG mod changed in 2.86.2.
+3. Copy `BeamNG\gtabridge` over the old one in `mods\unpacked` and say yes to replacing. Restart BeamNG: the BeamNG mod changed in 2.86.3.
 4. Put your own values back in the new `GtaBeamD1.ini`. An old ini also still works: settings it doesn't have use their defaults.
 
 Later OpenGTANG builds can be swapped in without closing GTA: copy a new `GtaBeamD1_core.dll` over the old one and press **Ctrl+Shift+F7**. A new `GtaBeamD1.asi` still needs a GTA restart.
@@ -177,6 +183,8 @@ Everything is in `GtaBeamD1.ini`, with comments. The original settings are expla
 - `RestartGtaCommand=`: what Restart GTA starts. Empty: `PlayGTAV.exe -nobattleye -noBE` (without BattlEye), else Steam's GTA V.
 - `BikeLeanSteer`, `BikeLeanFullDeg`, `BikeLeanFeedback`: how a GTA bike follows BeamNG's lean.
 - `BikeThrowBy=1`: on a bike, BeamNG's bike decides when you're thrown off: when it falls over (`BikeThrowLeanDeg=70`) or crashes hard (`BikeThrowKmh=30`). `0`: GTA's hidden bike decides, as in 2.86.
+- `CrashTurnFix=1`: crashes, flips and spins follow BeamNG's turning (the car keeps turning between BeamNG's updates; GTA's hidden car keeps BeamNG's spin). `0`: exactly as in 2.86.2.
+- `CrashTurnLockRad=3`, `CrashTurnLockDeg=20`: the turn lock. While BeamNG's car turns faster than that (rad/s; normal driving stays under about 2) or the hidden car is that many degrees off, its rotation is BeamNG's, set every frame. Lower them if a crash still lags, raise them if driving feels stiff.
 
 Picks made by auto-match are kept in `GtaBeamD1_carmatch.txt` next to GTA, and GTA's measured model sizes in `GtaBeamD1_carsizes.txt`.
 
