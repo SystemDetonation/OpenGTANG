@@ -116,7 +116,7 @@
 #include "carmodel.h"
 #include "shv.h"
 
-#define D1_VERSION "2.86.3"
+#define D1_VERSION "2.86.4"
 
 namespace
 {
