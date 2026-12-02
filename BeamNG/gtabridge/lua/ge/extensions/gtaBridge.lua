@@ -4919,7 +4919,7 @@ end
 -- v2.61: a bullet's dent, want metres deep along the bullet. First the way BeamNG restores a saved car's damage: the beams around
 -- the hit get the rest lengths of the dented shape (nothing pushes the car). If that hasn't shown after 3 frames: pushes right at
 -- the 3 nearest nodes (a planet 3 cm outside each, one frame), twice as hard each time, until it's that deep (W.step)
-function W.dentAt(hx, hy, hz, dx, dy, dz, want)
+function W.dentAt(hx, hy, hz, dx, dy, dz, want, kind)   -- v2.86.3: kind = what made it, for the log (bullet, wreck, crash)
   local rad = 0.22
   local near = {}
   for c, n in pairs(v.data.nodes) do
@@ -4931,7 +4931,7 @@ function W.dentAt(hx, hy, hz, dx, dy, dz, want)
   if #near == 0 then return end
   table.sort(near, function(a, b) return a[2] < b[2] end)
   local R, F, U = frame()
-  local j = { want = want, dir = toCar({ dx, dy, dz }, R, F, U), nodes = {}, ref = {}, w = {}, k = 0, n = 0, a = 3000, how = 'rest lengths', beams = 0 }
+  local j = { want = want, kind = kind or 'bullet', dir = toCar({ dx, dy, dz }, R, F, U), nodes = {}, ref = {}, w = {}, k = 0, n = 0, a = 3000, how = 'rest lengths', beams = 0 }
   local moved = {}
   local w0 = 1 - near[1][2] / rad
   for i = 1, math.min(8, #near) do
@@ -4992,7 +4992,7 @@ function W.step()
       end
     end
     if fin then
-      report(string.format('{"k":"dent","s":"a bullet dent %.1f cm deep (wanted %.1f) by %s (%d beams set%s)"}', depth * 100, j.want * 100,
+      report(string.format('{"k":"dent","s":"a %s dent %.1f cm deep (wanted %.1f) by %s (%d beams set%s)"}', j.kind, depth * 100, j.want * 100,
         j.how == 'pushes' and string.format('%d pushes, the last %.0f m/s2', j.n, j.a / 2) or 'rest lengths', j.beams,
         j.restDepth and string.format('; rest lengths alone %.1f cm', j.restDepth * 100) or ''))
     else
@@ -5168,7 +5168,7 @@ function W.wreck()
       local dx, dy, dz = cx - q[1], cy - q[2], cz - q[3]
       local l = sqrt(dx * dx + dy * dy + dz * dz)
       if l > 0.3 then
-        W.dentAt(q[1], q[2], q[3], dx / l, dy / l, dz / l, 0.08 + math.random() * 0.1)
+        W.dentAt(q[1], q[2], q[3], dx / l, dy / l, dz / l, 0.08 + math.random() * 0.1, 'wreck')
         dents = dents + 1
       end
     end
@@ -5262,7 +5262,7 @@ function W.contact(px, py, pz, dx, dy, dz, want)
     local dd = sqrt((p[1] - ox) ^ 2 + (p[2] - oy) ^ 2 + (p[3] - oz) ^ 2)
     if dd < bd and not nearWheel(p) then bd, bp = dd, p end
   end
-  if bp then W.dentAt(bp[1], bp[2], bp[3], dx, dy, dz, math.min(want, 0.15)) end
+  if bp then W.dentAt(bp[1], bp[2], bp[3], dx, dy, dz, math.min(want, 0.15), 'crash') end
 end
 function W.run(name, ...)
   local ok, e = pcall(W[name], ...)

@@ -10420,7 +10420,9 @@ namespace
 			} else if (k == "dv" || k == "info" || k == "blast" || k == "ignite" || k == "dent") {
 				std::string t;
 				JsonStr(s, "s", t);
-				if (W.logs2++ < 200) Log("weapons: BeamNG: %s", t.c_str());
+				// v2.86.3: a crash dent (BeamNG mod 2.86.3) isn't a weapon's
+				const bool crashDent = k == "dent" && t.rfind("a crash dent", 0) == 0;
+				if (W.logs2++ < 200) Log("%s: BeamNG: %s", crashDent ? "crash" : "weapons", t.c_str());
 			}
 		}
 	}
@@ -13291,6 +13293,7 @@ namespace
 	}
 	// v2.81 contact log: a hit BeamNG's car took with no GTA car, person or prop at the hidden car: its speed dropped faster than any
 	// brake does (> 1 m/s within 0.1 s) or it was jolted up or down (> 1.5 m/s). What BeamNG has at its front says what it was
+	int PoleBoxHitNow(double now);  // v2.86.3 (after g_pole)
 	void PsBeamContact(const double V[3], double el, double now)
 	{
 		PuppetSolidState& S = g_ps;
@@ -13340,10 +13343,24 @@ namespace
 			if (!L.sent || mi == g_props.models.end() || mi->second.kind != kPropSolid) continue;
 			postD = std::min(postD, std::max(0.0, hypot(L.c[0] - P[0], L.c[1] - P[1]) - std::max(L.he[0], L.he[1])));
 		}
-		const char* what = wallD <= 0.8 && wallD <= postD ? "a wall"
+		// v2.86.3: a traffic, truck, bike or pole box BeamNG's car hit in the last 0.5 s (BeamNG resolved that crash; your 2.86.2 log
+		// called it "nothing BeamNG has at its front"). The numbers are the ones the proxy and pole lines use
+		char box[40] = "";
+		{
+			const TrafficState& T = g_traffic;
+			for (size_t i = 0; i < T.twins.size() && !box[0]; ++i) {
+				const auto& tw = T.twins[i];
+				if (tw.state == 2 && tw.hitT > 0 && now - tw.hitT < 0.5)
+					snprintf(box, sizeof(box), "%s %zu", tw.truck ? "truck box" : tw.bike ? "bike box" : "traffic box", i + 1);
+			}
+			const int pb = box[0] ? 0 : PoleBoxHitNow(now);
+			if (pb > 0) snprintf(box, sizeof(box), "pole box %d", pb);
+		}
+		const char* what = box[0]                         ? box
+		                 : wallD <= 0.8 && wallD <= postD ? "a wall"
 		                 : postD <= 0.8                   ? "a solid post"
 		                 : jolt > 1.5                     ? "a kerb / bump"
-		                                                  : "nothing BeamNG has at its front (hard braking?)";
+		                                                  : "no wall, post or box found (hard braking?)";
 		if (S.contactLogs++ < 120)
 			Log("contact (v2.81): %s at %.0f km/h: BeamNG's car lost %.1f km/h within 0.1 s (jolt %.1f km/h up/down); resolved by %s; BeamNG's nearest wall box %.2f m, "
 			    "solid post %.2f m from its side that hit; the hidden car %.2f m from BeamNG's car",
@@ -13391,6 +13408,16 @@ namespace
 		double                logT = 0;
 		std::map<int, double> said;  // a pole with no box: said once
 	} g_pole;
+
+	// v2.86.3: the number of the pole box BeamNG's car moved in the last 0.5 s (as the pole lines number it), 0 if none
+	int PoleBoxHitNow(double now)
+	{
+		for (size_t k = 0; k < g_pole.box.size(); ++k) {
+			const PoleBox& b = g_pole.box[k];
+			if (b.state == 2 && b.tHit > 0 && now - b.tHit < 0.5) return g_pole.base + int(k) + 1;
+		}
+		return 0;
+	}
 	inline double PoleDist(const double a[3], const double b[3]) { return sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
 	bool PoleHas(int e)
 	{
