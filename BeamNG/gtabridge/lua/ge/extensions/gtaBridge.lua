@@ -77,7 +77,7 @@
 --   gtaBridge.soundSession(false) -- v2.4: switch the sound "session" mode off (the GTA plugin's BeamNGSoundWake=session sets it)
 
 local M = {}
-M.version = '2.86.3'
+M.version = '2.86.4'
 local logTag = 'gtaBridge'
 
 -- ---------------------------------------------------------------- config
