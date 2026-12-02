@@ -128,6 +128,8 @@ namespace
 	namespace N
 	{
 		constexpr UINT64 PLAYER_PED_ID = 0xD80958FC74E988A6;
+		constexpr UINT64 PLAYER_ID = 0x4F8644AF03D0E0D6;                    // v2.86.4: -> Player
+		constexpr UINT64 IS_PLAYER_BEING_ARRESTED = 0x388A47C51ABDAC8E;     // v2.86.4: player, BOOL atArresting
 		constexpr UINT64 GET_ENTITY_COORDS = 0x3FEF770D40960D5A;
 		constexpr UINT64 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS = 0x1899F328B0E12848;
 		constexpr UINT64 DOES_ENTITY_EXIST = 0x7239B21A38F536BA;
@@ -16926,6 +16928,23 @@ namespace
 		}
 	}
 
+	// v2.86.4: you died or were arrested (GTA puts you back somewhere else), or the GTA car it's on is gone: drive mode stops and the
+	// BeamNG car comes off that GTA car. It used to stay on the old (sunk, wrecked) car until F11 (the 2.86.2 bug list, #5)
+	void AutoDetachTick()
+	{
+		if (!g_tgt.mode) return;
+		const int   ped = Call<int>(N::PLAYER_PED_ID);
+		const char* why = nullptr;
+		if (!Call<int>(N::DOES_ENTITY_EXIST, g_tgt.veh)) why = "its GTA car is gone";
+		else if (Call<int>(N::IS_PED_DEAD_OR_DYING, ped, 1)) why = "you died";
+		else if (Call<int>(N::IS_PLAYER_BEING_ARRESTED, Call<int>(N::PLAYER_ID), 1)) why = "you were arrested";
+		if (!why) return;
+		if (g_drv.state != 0) DriveStop(why, false);
+		if (!g_tgt.mode) return;
+		Detach(why);
+		Notify("D1: %s: the BeamNG car came off the GTA car. F11 puts it on your next car.", why);
+	}
+
 	void ScriptTick(uint32_t tick)
 	{
 		g_tickMs.store(GetTickCount64());  // v2.41: the receiver tells BeamNG "hold" when this stops (GTA paused)
@@ -16954,6 +16973,7 @@ namespace
 		SampleCar(c);
 		SampleShows(c);        // v2.74
 		DrvDrawCheck(c);       // v2.2: drift check / DriveDrawPose=set (before DriveTick moves the car again)
+		AutoDetachTick();      // v2.86.4: you died / were arrested / the car is gone: off the old car
 		DriveTick(c, paused);  // v2.0: after reading the GTA car back, before pairing (moves it for the next tick)
 		g_holdOn.store(g_drv.state != 0 ? 1 : 0);
 		LandTick();            // v2.41: GTA's car back on GTA's ground after F10 off (waits for GTA's collision)
