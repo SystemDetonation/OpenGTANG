@@ -90,5 +90,6 @@ Since 2.86.2, F10 puts BeamNG's bike on the streamed GTA ground and checks that 
 - **2.85:** bike matching by kind, the bike crash box for GTA's bikes, bikes landing on their stand.
 - **2.86.1:** BeamNG's bike decides when you're thrown off.
 - **2.86.2:** a bike you come off keeps going with BeamNG's physics until it rests; F10 streams the bike only once it stands on the ground.
+- **2.86.3:** the drawn bike keeps turning between BeamNG's updates, so falls and spins look smoother. GTA's hidden bike is handled as in 2.86.2 (the car turn lock is for cars only).
 
 Credits: GTA x Beam by [Treto420](https://github.com/Treto420/GTANG). The full credits and licences are in the [main README](https://github.com/SystemDetonation/OpenGTANG#credits-and-licences).
