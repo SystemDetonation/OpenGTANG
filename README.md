@@ -73,6 +73,7 @@ In `GtaBeamD1.ini` (Ctrl+F11 reloads it in game; the F7 menu has the lean settin
 | `BikeLeanFullDeg` | `40` | The lean (degrees) that gives `BikeLeanSteer` in full. |
 | `BikeLeanFeedback` | `1.5` | Extra steer from the gap between GTA's lean and BeamNG's. |
 | `BikeThrowBy` | `1` | `1`: BeamNG's bike decides when you're thrown off. `0`: GTA decides (as in 2.86). |
+| `BikeKnocksProps` | `1` | `1`: small props are knocked over instead of stopping the bike (2.86.4). `0`: GTA's props stop it, as before. |
 | `BikeThrowLeanDeg` | `70` | BeamNG's bike leaned past this for 0.15 s: you're thrown off. |
 | `BikeThrowKmh` | `30` | BeamNG's bike lost this much speed within 0.1 s: you're thrown off. `0`: never by speed. |
 | `TrafficProxies` | `5` | Crash boxes for GTA traffic; the 5th is the bike box. |
@@ -91,5 +92,6 @@ Since 2.86.2, F10 puts BeamNG's bike on the streamed GTA ground and checks that 
 - **2.86.1:** BeamNG's bike decides when you're thrown off.
 - **2.86.2:** a bike you come off keeps going with BeamNG's physics until it rests; F10 streams the bike only once it stands on the ground.
 - **2.86.3:** the drawn bike keeps turning between BeamNG's updates, so falls and spins look smoother. GTA's hidden bike is handled as in 2.86.2 (the car turn lock is for cars only).
+- **2.86.4:** small props (bins, cones, signs) are knocked over when your bike hits them, with only a small bump; sturdy ones (bollards, hydrants, lamp posts, fences) still stop it. F7 > Bikes > "Knock small props over" (`BikeKnocksProps=1`).
 
 Credits: GTA x Beam by [Treto420](https://github.com/Treto420/GTANG). The full credits and licences are in the [main README](https://github.com/SystemDetonation/OpenGTANG#credits-and-licences).

@@ -116,7 +116,7 @@
 #include "carmodel.h"
 #include "shv.h"
 
-#define D1_VERSION "2.86.3"
+#define D1_VERSION "2.86.4"
 
 namespace
 {
@@ -128,6 +128,8 @@ namespace
 	namespace N
 	{
 		constexpr UINT64 PLAYER_PED_ID = 0xD80958FC74E988A6;
+		constexpr UINT64 PLAYER_ID = 0x4F8644AF03D0E0D6;                    // v2.86.4: -> Player
+		constexpr UINT64 IS_PLAYER_BEING_ARRESTED = 0x388A47C51ABDAC8E;     // v2.86.4: player, BOOL atArresting
 		constexpr UINT64 GET_ENTITY_COORDS = 0x3FEF770D40960D5A;
 		constexpr UINT64 GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS = 0x1899F328B0E12848;
 		constexpr UINT64 DOES_ENTITY_EXIST = 0x7239B21A38F536BA;
@@ -651,6 +653,7 @@ namespace
 		float       bikeLeanFullDeg = 40.0f;  // BikeLeanFullDeg: (v2.84) the lean that gives BikeLeanSteer in full
 		float       bikeLeanFeedback = 1.5f;  // BikeLeanFeedback: (v2.84) extra steer from the gap between GTA's lean and BeamNG's
 		int         bikeThrowBy = 1;          // BikeThrowBy: (v2.86.1) 1: BeamNG's bike decides when you're thrown off; 0: GTA's hidden bike does (as v2.86)
+		bool        bikeKnocksProps = true;   // BikeKnocksProps: (v2.86.4) a bike knocks small props over instead of being stopped by them
 		float       bikeThrowLeanDeg = 70.0f; // BikeThrowLeanDeg: (v2.86.1) BeamNG's bike leaned past this (fallen over): you're thrown off
 		float       bikeThrowKmh = 30.0f;     // BikeThrowKmh: (v2.86.1) BeamNG's bike lost this much speed within 0.1 s: you're thrown off (0: never by speed)
 		int         trafficProxies = 0;       // TrafficProxies: (v2.83) boxes in BeamNG that take a GTA car's place for a crash while PuppetSolid is on (0: v2.82)
@@ -662,6 +665,7 @@ namespace
 		bool        crashHurt = true;         // CrashHurt: (v2.78) crashes hurt you; Ctrl+F9 switches it in game
 		// v2.85 (OpenGTANG)
 		bool        autoMatch = false;        // AutoMatchCar: F11 swaps the GTA car for the GTA model closest to BeamNG's car in size (a bike for a bike)
+		bool        autoDetach = true;        // AutoDetach: v2.86.4: the BeamNG car comes off the old GTA car when you respawn (after dying or an arrest)
 		std::string autoMatchModels;          // AutoMatchModels: the GTA models it picks from (comma list; empty = the built-in list)
 		int         menuKey = VK_F7;          // MenuKey: the in-game menu
 		bool        seatMovesDrawn = false;   // SeatMoves: what seat adjust moves with PuppetSolid: gta (GTA's car and you; the drawn car stays on its wheels) or beamng (the drawn car; collisions stay on it)
@@ -1097,6 +1101,7 @@ namespace
 			c.bikeLeanFullDeg = std::clamp(IniFloat(path, "BikeLeanFullDeg", 40.0f), 5.0f, 80.0f);      // v2.84
 			c.bikeLeanFeedback = std::clamp(IniFloat(path, "BikeLeanFeedback", 1.5f), 0.0f, 5.0f);      // v2.84
 			c.bikeThrowBy = GetPrivateProfileIntA(kSec, "BikeThrowBy", 1, path) != 0 ? 1 : 0;             // v2.86.1
+			c.bikeKnocksProps = GetPrivateProfileIntA(kSec, "BikeKnocksProps", 1, path) != 0;           // v2.86.4
 			c.bikeThrowLeanDeg = std::clamp(IniFloat(path, "BikeThrowLeanDeg", 70.0f), 30.0f, 120.0f);  // v2.86.1
 			c.bikeThrowKmh = std::clamp(IniFloat(path, "BikeThrowKmh", 30.0f), 0.0f, 200.0f);          // v2.86.1
 			c.psSlowFix = GetPrivateProfileIntA(kSec, "PuppetSlowMoFix", 0, path) != 0;
@@ -1108,6 +1113,7 @@ namespace
 			c.crashHurt = GetPrivateProfileIntA(kSec, "CrashHurt", 1, path) != 0;
 			// v2.85 (OpenGTANG)
 			c.autoMatch = GetPrivateProfileIntA(kSec, "AutoMatchCar", 0, path) != 0;
+			c.autoDetach = GetPrivateProfileIntA(kSec, "AutoDetach", 1, path) != 0;  // v2.86.4
 			c.autoMatchModels = NameList(path, "AutoMatchModels", "", false);
 			{
 				char mk[32];
@@ -1122,6 +1128,8 @@ namespace
 			}
 			Log("settings: v2.85: AutoMatchCar %d (models: %s; picked by where you'd sit, remembered per BeamNG vehicle), menu key 0x%02X", int(c.autoMatch),
 				c.autoMatchModels.empty() ? "built-in list" : c.autoMatchModels.c_str(), c.menuKey);
+			Log("settings: v2.86.4: AutoDetach %d%s", int(c.autoDetach),
+				c.autoDetach ? " (the BeamNG car comes off the old GTA car when you respawn after dying or an arrest, or when that car is gone)" : " (off: it stays on until F11)");
 			Log("settings: v2.77: PuppetSolid %d%s (gain %.1f/s level, %.1f/s up/down, %.1f/s turn; snap past %.1f m; a crash = GTA changed its speed > %.1f m/s)", int(c.puppetSolid),
 				c.puppetSolid ? ": GTA's hidden car is solid, moved by its speed; the scripted traffic / people / prop reactions are off" : " (v2.76: the hidden car is a ghost)",
 				c.psGain, c.psGainZ, c.psGainTurn, c.psSnapM, c.psHitMs);
@@ -11083,7 +11091,7 @@ namespace
 	}
 	void TrafficWatch(TrafficState& T, int e, const char* what, double vn)
 	{
-		if (T.watchLogs >= 40 || T.watch.size() >= 8) return;
+		if (T.watchLogs >= 200 || T.watch.size() >= 8) return;  // (v2.86.4: 200 a session, was 40: used up by 288 s of driving)
 		const NVec3 p = Call<NVec3>(N::GET_ENTITY_COORDS, e, 0);
 		T.watch.push_back({ e, what, NowSeconds(), vn, { p.x, p.y, p.z }, 0 });
 	}
@@ -12847,7 +12855,9 @@ namespace
 		if (!d.tpSent && !fell && TwinsLoading(g_traffic)) {
 			g_twLoadT = now;
 			static double twNoteT = 0;
-			if (now - twNoteT > 30.0) {
+			// v2.86.4: only when they really load: every F10 asks for them again and BeamNG answers in about 0.5 s when it still has
+			// them (your 2.86.3 drives: this showed on 15 of 15 F10s)
+			if (now - twNoteT > 30.0 && now - g_traffic.twAskT > 1.5) {
 				twNoteT = now;
 				Notify("Drive: BeamNG is loading the traffic twins (first F10 only, about 20 s)...");
 			}
@@ -13073,6 +13083,10 @@ namespace
 			S.bikeTipT = 0;
 			Log("bike (v2.86.1): BikeThrowBy 1: GTA can't knock you off its bike; BeamNG's bike throws you off when it leans past %.0f deg for 0.15 s%s", g_cfg.bikeThrowLeanDeg,
 				g_cfg.bikeThrowKmh > 0 ? (" or loses " + std::to_string(int(g_cfg.bikeThrowKmh)) + " km/h within 0.1 s").c_str() : "");
+		}
+		if (d.bike) {
+			Log("bike (v2.86.4): BikeKnocksProps %d%s", int(g_cfg.bikeKnocksProps),
+				g_cfg.bikeKnocksProps ? ": small props (bins, cones, signs) are knocked over, sturdy ones still stop the bike" : " (as 2.86.3: GTA's props stop the bike)");
 		}
 		if (d.bike && g_cfg.psNoMap)
 			Log("PuppetNoMap (v2.84): off for this bike: it keeps GTA's ground and gravity, so GTA doesn't take it as in the air (the rider's bail-out flail)");
@@ -13424,6 +13438,76 @@ namespace
 		for (const PoleBox& b : g_pole.box)
 			if (b.state == 2 && b.ent == e) return true;
 		return false;
+	}
+
+	// ---------------------------------------------------------------------------------------
+	// v2.86.4 BikeKnocksProps: your test, a BeamNG bike at 66 km/h into two breakable props: GTA's props stopped the hidden bike
+	// (a 250 kg bike against GTA's prop physics: 66.6 km/h lost), that went to BeamNG as a 66.8 km/h hit and BeamNG's bike fell over
+	// (you were thrown off). Cars knock the same props over. Your choice: small props only. So on a bike, a small prop (a soft one:
+	// bins, cones, boxes; or a breakable one at most 1.2 m wide and 3.5 m tall: signs) doesn't collide with the hidden bike when it is
+	// about to meet it, is knocked over the plugin's way (PropKnock: a copy that falls) when it does, and BeamNG's bike gets a small
+	// bump (its "bump" from the props json, else 10% of the closing speed, at most 5.4 km/h). Sturdy ones (solid ones: bollards,
+	// containers; hydrants; lamp posts and traffic lights, which have pole boxes; wider breakables: fences, bus stops) still stop it.
+	// ---------------------------------------------------------------------------------------
+	struct BikePropState
+	{
+		std::map<int, double> pass;   // prop (or its falling copy) -> no collision with the hidden bike until then
+		std::set<int>         done;   // knocked this drive
+		uint32_t              knocks = 0, logs = 0;
+	} g_bikeProps;
+	bool BikeSmallProp(int e, const PropLive& L, const PropModel& m)
+	{
+		if (L.broken || L.isCopy || PoleHas(e)) return false;
+		if (m.kind == kPropSoft) return true;
+		if (m.kind != kPropBreak || m.fx == "water") return false;  // (hydrants stay sturdy)
+		return std::max(L.he[0], L.he[1]) <= 0.6 && L.he[2] * 2.0 <= 3.5;
+	}
+	void BikePropsTick(int veh, const double P[3], const double V[3], double now)
+	{
+		BikePropState& B = g_bikeProps;
+		for (auto it = B.pass.begin(); it != B.pass.end();) {
+			if (now > it->second || !Call<int>(N::DOES_ENTITY_EXIST, it->first)) it = B.pass.erase(it);
+			else {
+				PsPass(veh, it->first);
+				++it;
+			}
+		}
+		if (!g_cfg.bikeKnocksProps) return;
+		if (B.done.size() > 400) B.done.clear();  // (handles of props long gone)
+		const double sp = hypot(V[0], V[1]);
+		const double hl = std::max(0.6, double(g_tgt.dmax.y - g_tgt.dmin.y) * 0.5);  // the bike's half length
+		for (auto& kv : g_props.live) {
+			const int  e = kv.first;
+			PropLive&  L = kv.second;
+			auto       mi = g_props.models.find(L.model);
+			if (mi == g_props.models.end() || B.done.count(e)) continue;
+			const PropModel& m = mi->second;
+			const double     dx = L.c[0] - P[0], dy = L.c[1] - P[1], dist = hypot(dx, dy), r = std::max(L.he[0], L.he[1]);
+			// near enough to meet it within 0.15 s (+0.6 m): GTA mustn't stop the bike on it
+			if (dist > hl + r + 0.6 + sp * 0.15 || fabs(L.c[2] - P[2]) > L.he[2] + 1.5) continue;
+			if (!BikeSmallProp(e, L, m) || !Call<int>(N::DOES_ENTITY_EXIST, e)) continue;
+			PsPass(veh, e);
+			B.pass[e] = std::max(B.pass[e], now + 0.3);
+			const double n[2] = { dist > 1e-3 ? dx / dist : 1.0, dist > 1e-3 ? dy / dist : 0.0 };
+			const double vn = V[0] * n[0] + V[1] * n[1];  // (its closing speed: the prop stands)
+			if (dist > hl + r + 0.15 || vn < 1.0) continue;
+			// it meets it: knocked over the plugin's way, a small bump for BeamNG's bike
+			B.done.insert(e);
+			++B.knocks;
+			L.broken = true;
+			L.brokenT = now;
+			memcpy(L.brokenC, L.c, sizeof(L.brokenC));
+			PropKnock(L, m, V);
+			if (L.copy) B.pass[L.copy] = now + 1.5;  // (its falling copy doesn't hit the bike either)
+			B.pass[e] = now + 1.5;
+			const double share = std::clamp(m.bump >= 0 ? 0.1 * m.bump / 0.6 : 0.1, 0.0, 0.2);
+			const double dvl = std::min(vn * share, 1.5);
+			const double dvB[3] = { -n[0] * dvl, -n[1] * dvl, 0.0 };
+			if (dvl > 0.05) PsSendTc(dvB, n, 0.0, m.kind == kPropSoft ? "a small prop (bike)" : "a sign (bike)");
+			if (B.logs++ < 60)
+				Log("bike (v2.86.4): knocked over GTA's %s prop %d (0x%08X, %.1f x %.1f x %.1f m) at %.0f km/h: it doesn't stop the bike; BeamNG's bike bumped %.1f km/h",
+					m.kind == kPropSoft ? "small" : "breakable", e, L.model, L.he[0] * 2, L.he[1] * 2, L.he[2] * 2, vn * 3.6, dvl * 3.6);
+		}
 	}
 	bool PolesWaiting()
 	{
@@ -13823,6 +13907,7 @@ namespace
 		// v2.83 TrafficProxies: a GTA car that has a box in BeamNG: BeamNG resolves that contact, the hidden car doesn't collide with it
 		for (const auto& tw : T.twins)
 			if (tw.state == 2 && tw.ent && Call<int>(N::DOES_ENTITY_EXIST, tw.ent)) PsPass(veh, tw.ent);
+		if (d.bike) BikePropsTick(veh, P, V, now);  // v2.86.4: a bike knocks small props over (they don't stop it)
 		// v2.82 PuppetPassCar: the car it was teleported into: no collision with it for 1 s and until the two are apart
 		for (PuppetSolidState::Hit& h : S.hits) {
 			if (!h.pass || !Call<int>(N::DOES_ENTITY_EXIST, h.e)) continue;
@@ -13855,8 +13940,12 @@ namespace
 		}
 		if (S.haveSet && dvh > g_cfg.psHitMs) {
 			const PsNear* best = nullptr;
-			for (const PsNear& q : nr)
+			for (const PsNear& q : nr) {
+				// v2.86.4: a prop a bike passes through (BikeKnocksProps) isn't what changed its speed (your test: a bin's falling copy, not
+				// touching, was blamed for a 25 km/h stop and that went to BeamNG)
+				if (d.bike && g_bikeProps.pass.count(q.e)) continue;
 				if (!best || (q.touching && !best->touching) || (q.touching == best->touching && q.vn > best->vn)) best = &q;
+			}
 			const double spd = PsLen(base);
 			int    pxE = 0;  // v2.83: the nearest GTA car that has a box, within 6 m
 			double pxD = 6.0;
@@ -16256,6 +16345,7 @@ namespace
 		m.push_back(A("Drive mode on / off", MenuDrive, "F10: BeamNG's physics drive the car."));
 		m.push_back(B("Auto-match hidden car", "AutoMatchCar", &c.autoMatch, false, "F11 swaps your GTA car for a GTA model of your BeamNG car's size."));
 		m.push_back(A("Match hidden car now", MenuMatchNow, "Picks again (forgets this car's pick): the GTA vehicle where you'd sit like BeamNG's driver, closest in size."));
+		m.push_back(B("Auto-detach on respawn", "AutoDetach", &c.autoDetach, false, "When you respawn after dying or an arrest, the BeamNG car comes off the old GTA car."));
 		m.push_back(H("Crashes and world"));
 		{
 			MenuItem h = B("Crash damage to you", "CrashHurt", nullptr, false, "Ctrl+F9: crashes hurt you.");
@@ -16287,6 +16377,7 @@ namespace
 		m.push_back(F("Lean steer", "BikeLeanSteer", &c.bikeLeanSteer, -1.0f, 1.0f, 0.1f, false, "How GTA leans its bike and rider to BeamNG's lean. 0 off, -1 the other way."));
 		m.push_back(F("Full lean (deg)", "BikeLeanFullDeg", &c.bikeLeanFullDeg, 5.0f, 80.0f, 5.0f, false, "The BeamNG lean that gives the full lean steer."));
 		m.push_back(F("Lean feedback", "BikeLeanFeedback", &c.bikeLeanFeedback, 0.0f, 5.0f, 0.25f, false, "Extra steer from the gap between GTA's lean and BeamNG's."));
+		m.push_back(B("Knock small props over", "BikeKnocksProps", &c.bikeKnocksProps, false, "Bins, cones and signs go over when your bike hits them; sturdy props still stop it."));
 		m.push_back(H("Other"));
 		m.push_back(A("Reload ini and json", ReloadAll, "Ctrl+F11: reads GtaBeamD1.ini and the json files again."));
 		m.push_back(A("Close", MenuClose, "Backspace or F7 closes the menu too."));
@@ -16924,6 +17015,62 @@ namespace
 		}
 	}
 
+	// v2.86.4: you respawned after dying or being arrested (GTA put you back somewhere else), or the GTA car it's on is gone: drive mode
+	// stops and the BeamNG car comes off that GTA car. It used to stay on the old (sunk, wrecked) car until F11 (the 2.86.2 bug list, #5).
+	// Nothing is done while you die or are arrested (your words: only on the respawn, to avoid lag): that is only noted, with where it
+	// happened. Alive again more than 30 m from there = the respawn. Alive again near there for 10 s (revived, got away) = no respawn.
+	struct RespawnWatch
+	{
+		bool        on = false;  // you died or are being arrested: waiting for the respawn
+		const char* why = "";
+		double      x = 0, y = 0, aliveT = 0;
+	} g_respawn;
+	void AutoDetachTick()
+	{
+		RespawnWatch& W = g_respawn;
+		if (!g_tgt.mode || !g_cfg.autoDetach) {  // (AutoDetach=0, the menu's switch: it stays on until F11, as v2.86.3)
+			W.on = false;
+			return;
+		}
+		const int  ped = Call<int>(N::PLAYER_PED_ID);
+		const bool dead = Call<int>(N::IS_PED_DEAD_OR_DYING, ped, 1) != 0;
+		const bool arrest = !dead && Call<int>(N::IS_PLAYER_BEING_ARRESTED, Call<int>(N::PLAYER_ID), 1) != 0;
+		if (dead || arrest) {
+			if (!W.on) {
+				const NVec3 p = Call<NVec3>(N::GET_ENTITY_COORDS, ped, 0);
+				W.on = true;
+				W.why = dead ? "you respawned after dying" : "you respawned after an arrest";
+				W.x = p.x, W.y = p.y;
+				Log("auto-detach (v2.86.4): %s: waiting for the respawn (nothing changes until then)", dead ? "you died" : "you're being arrested");
+			}
+			W.aliveT = 0;
+			return;
+		}
+		const char* why = nullptr;
+		if (W.on) {
+			const double now = NowSeconds();
+			const NVec3  p = Call<NVec3>(N::GET_ENTITY_COORDS, ped, 0);
+			const double moved = hypot(p.x - W.x, p.y - W.y);
+			if (W.aliveT <= 0) W.aliveT = now;
+			if (moved > 30.0) {
+				why = W.why;
+				W.on = false;
+			} else if (now - W.aliveT > 10.0) {
+				W.on = false;
+				Log("auto-detach (v2.86.4): alive again %.0f m from where it happened for 10 s: no respawn, the BeamNG car stays on", moved);
+				return;
+			} else {
+				return;  // (the respawn may still be coming)
+			}
+		}
+		if (!why && !Call<int>(N::DOES_ENTITY_EXIST, g_tgt.veh)) why = "its GTA car is gone";
+		if (!why) return;
+		if (g_drv.state != 0) DriveStop(why, false);
+		if (!g_tgt.mode) return;
+		Detach(why);
+		Notify("D1: %s: the BeamNG car came off the GTA car. F11 puts it on your next car.", why);
+	}
+
 	void ScriptTick(uint32_t tick)
 	{
 		g_tickMs.store(GetTickCount64());  // v2.41: the receiver tells BeamNG "hold" when this stops (GTA paused)
@@ -16952,6 +17099,7 @@ namespace
 		SampleCar(c);
 		SampleShows(c);        // v2.74
 		DrvDrawCheck(c);       // v2.2: drift check / DriveDrawPose=set (before DriveTick moves the car again)
+		AutoDetachTick();      // v2.86.4: you died / were arrested / the car is gone: off the old car
 		DriveTick(c, paused);  // v2.0: after reading the GTA car back, before pairing (moves it for the next tick)
 		g_holdOn.store(g_drv.state != 0 ? 1 : 0);
 		LandTick();            // v2.41: GTA's car back on GTA's ground after F10 off (waits for GTA's collision)
