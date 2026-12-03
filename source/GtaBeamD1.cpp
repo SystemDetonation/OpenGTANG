@@ -13932,8 +13932,12 @@ namespace
 		}
 		if (S.haveSet && dvh > g_cfg.psHitMs) {
 			const PsNear* best = nullptr;
-			for (const PsNear& q : nr)
+			for (const PsNear& q : nr) {
+				// v2.86.4: a prop a bike passes through (BikeKnocksProps) isn't what changed its speed (your test: a bin's falling copy, not
+				// touching, was blamed for a 25 km/h stop and that went to BeamNG)
+				if (d.bike && g_bikeProps.pass.count(q.e)) continue;
 				if (!best || (q.touching && !best->touching) || (q.touching == best->touching && q.vn > best->vn)) best = &q;
+			}
 			const double spd = PsLen(base);
 			int    pxE = 0;  // v2.83: the nearest GTA car that has a box, within 6 m
 			double pxD = 6.0;
