@@ -1,3 +1,11 @@
+> [!IMPORTANT]
+> ## OpenGTANG & GTANG merge in progress!
+> OpenGTANG is being merged back into [GTANG](https://github.com/Treto420/GTANG). Treto420 and SystemDetonation are combining both into one mod, **v3.00**, and will keep working on it together in Treto420's repo.
+>
+> - The merged build is on GTANG's [`3.0` branch](https://github.com/Treto420/GTANG/tree/3.0). It's still being tested.
+> - Once it's tested, 3.0 becomes GTANG's `main`, and new updates will come from there.
+> - Until then, everything below is unchanged and v2.86.4 still works.
+
 # OpenGTANG
 
 **Drive BeamNG.drive's soft-body cars, trucks and motorcycles in GTA V's world.**
@@ -6,7 +14,7 @@ OpenGTANG is a fork of [GTA x Beam](https://github.com/Treto420/GTANG) by **Tret
 
 All of that is Treto420's work. OpenGTANG adds motorcycles, an in-game menu, a one-button car setup, a hot-reloading mod, and much more coming soon (see [What OpenGTANG adds](#what-opengtang-adds)). The original mod's full guide is in **[ORIGINAL_README.md](ORIGINAL_README.md)**, kept as Treto420 wrote it: how it works, tips, what works, known issues and all the settings.
 
-> Single-player only (story mode). Script Hook V closes GTA V in GTA Online. Free, non-commercial fan project; not affiliated with Rockstar Games, BeamNG GmbH or Treto420.
+> Single-player only (story mode). Script Hook V closes GTA V in GTA Online. Free, non-commercial fan project; not affiliated with Rockstar Games or BeamNG GmbH.
 
 ## Contents
 - [What OpenGTANG adds](#what-opengtang-adds)
