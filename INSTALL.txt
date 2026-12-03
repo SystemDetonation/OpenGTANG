@@ -1,4 +1,4 @@
-OpenGTANG 2.86.3 - install
+OpenGTANG 2.86.4 - install
 ==========================
 OpenGTANG is a fork of GTA x Beam by Treto420 (https://github.com/Treto420/GTANG, MIT licence).
 Drive BeamNG.drive's cars and bikes in GTA V's world. Story mode only.

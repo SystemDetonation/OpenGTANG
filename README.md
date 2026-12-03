@@ -25,6 +25,13 @@ All of that is Treto420's work. OpenGTANG adds motorcycles, an in-game menu, a o
 - [Credits and licences](#credits-and-licences)
 
 ## What OpenGTANG adds
+New in **2.86.4** (fixes):
+- **Auto-detach on respawn.** After you die or get arrested, the BeamNG car comes off the old GTA car once you respawn (nothing happens while you die, so no lag). F11 puts it on your next car. Switch: F7 > Car > "Auto-detach on respawn".
+- **Bikes knock small props over.** Bins, cones and signs go over when your bike hits them, with only a small bump for BeamNG's bike (GTA's props used to stop the bike dead and throw you off). Sturdy props (bollards, hydrants, lamp posts, fences) still stop it. Switch: F7 > Bikes > "Knock small props over".
+- The "loading the traffic twins" notice only shows when BeamNG really loads them, not on every F10.
+- Smaller: a prop a bike passes through isn't blamed for a crash; the pole "ties were cut" log is at most 2 lines per pole.
+- The BeamNG mod changed: copy `gtabridge` over the old one and restart BeamNG.
+
 New in **2.86.3** (fixes):
 - **Crashes, flips and spins are smooth.** The car keeps turning between BeamNG's updates instead of pausing its turn, and while BeamNG's car spins fast GTA's hidden car takes BeamNG's rotation every frame (the turn lock). Your GTA car no longer lags behind or teleports in a big crash or roll. Measured on the same kind of drive: hidden-car teleports 2 → 0, and the car is drawn 18 ms behind BeamNG on average (was 29).
 - **Less log clutter.** Ground "to swap" lines at most twice a second, pole "ties were cut" at most twice per pole. The contact line names the crash box you hit, and dents say what made them (bullet, wreck or crash).
@@ -69,11 +76,11 @@ New in **2.85**:
 - A PC that can run both games at once. 8 GB of video memory or more is recommended; video memory is what runs out first.
 
 ## Download
-Get **`OpenGTANG_v2.86.3.zip`** from **[Releases](https://github.com/SystemDetonation/OpenGTANG/releases/latest)**. Don't use the green **Code** button: that's the source code. Unzip it anywhere.
+Get **`OpenGTANG_v2.86.4.zip`** from **[Releases](https://github.com/SystemDetonation/OpenGTANG/releases/latest)**. Don't use the green **Code** button: that's the source code. Unzip it anywhere.
 
 Inside:
 ```
-OpenGTANG_v2.86.3\
+OpenGTANG_v2.86.4\
   GTA\        -> goes into your GTA V folder
   BeamNG\     -> the gtabridge folder goes into BeamNG's mods folder
   INSTALL.txt, README.md, ORIGINAL_README.md, LICENSE, licences\
@@ -124,7 +131,7 @@ The classic keys still work: **Shift+F11** gets the car, **F11** puts it on the 
 **From an older OpenGTANG**, or **from Treto420's GTA x Beam (2.77 to 2.85)**:
 1. Back up your `GtaBeamD1.ini` if you changed settings.
 2. Copy the zip's `GTA` files into the GTA V folder and say yes to replacing. GTA x Beam's single `GtaBeamD1.asi` is replaced by the OpenGTANG loader, and `GtaBeamD1_core.dll` is new.
-3. Copy `BeamNG\gtabridge` over the old one in `mods\unpacked` and say yes to replacing. Restart BeamNG: the BeamNG mod changed in 2.86.3.
+3. Copy `BeamNG\gtabridge` over the old one in `mods\unpacked` and say yes to replacing. Restart BeamNG: the BeamNG mod changed in 2.86.4.
 4. Put your own values back in the new `GtaBeamD1.ini`. An old ini also still works: settings it doesn't have use their defaults.
 
 Later OpenGTANG builds can be swapped in without closing GTA: copy a new `GtaBeamD1_core.dll` over the old one and press **Ctrl+Shift+F7**. A new `GtaBeamD1.asi` still needs a GTA restart.
@@ -163,9 +170,10 @@ Up / Down pick, Left / Right change, Enter does it, Backspace or F7 closes. Chan
   - Drive mode.
   - Auto-match hidden car.
   - **Match hidden car now**: forgets the remembered pick and picks again.
+  - **Auto-detach on respawn**: the BeamNG car comes off the old GTA car when you respawn.
 - **Crashes and world**: crash damage to you, GTA's world reacts (`PuppetSolid`), traffic crash boxes, weapons, props, dents.
 - **Driving**: BeamNG gravity, speed gauge, pause sync, tyre smoke, seat adjust, and what seat adjust moves.
-- **Bikes**: lean steer, full lean, lean feedback.
+- **Bikes**: lean steer, full lean, lean feedback, knock small props over.
 - **Other**: reload the ini and json files, close.
 - **Restart GTA/Mod** (in red, at the bottom). Each button asks Yes / No first:
   - **Restart Grand Theft Auto V?** stops drive mode, closes GTA and starts it again with `PlayGTAV.exe -nobattleye`. Unsaved story progress is lost. If it doesn't come back for your launcher, set `RestartGtaCommand` in the ini to the link or .exe that starts your GTA.
@@ -185,6 +193,8 @@ Everything is in `GtaBeamD1.ini`, with comments. The original settings are expla
 - `BikeThrowBy=1`: on a bike, BeamNG's bike decides when you're thrown off: when it falls over (`BikeThrowLeanDeg=70`) or crashes hard (`BikeThrowKmh=30`). `0`: GTA's hidden bike decides, as in 2.86.
 - `CrashTurnFix=1`: crashes, flips and spins follow BeamNG's turning (the car keeps turning between BeamNG's updates; GTA's hidden car keeps BeamNG's spin). `0`: exactly as in 2.86.2.
 - `CrashTurnLockRad=3`, `CrashTurnLockDeg=20`: the turn lock. While BeamNG's car turns faster than that (rad/s; normal driving stays under about 2) or the hidden car is that many degrees off, its rotation is BeamNG's, set every frame. Lower them if a crash still lags, raise them if driving feels stiff.
+- `AutoDetach=1`: when you respawn after dying or an arrest, the BeamNG car comes off the old GTA car (also when that car is gone). `0`: it stays on until F11. Also in the F7 menu (Car).
+- `BikeKnocksProps=1`: on a bike, small props (soft ones, and breakable ones up to 1.2 m wide and 3.5 m tall) are knocked over instead of stopping the bike. `0`: as in 2.86.3. Also in the F7 menu (Bikes).
 
 Picks made by auto-match are kept in `GtaBeamD1_carmatch.txt` next to GTA, and GTA's measured model sizes in `GtaBeamD1_carsizes.txt`.
 
